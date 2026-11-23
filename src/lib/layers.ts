@@ -57,7 +57,6 @@ import { GpuRasterManager, type GpuRasterSlotSpec } from '#lib/gpu-raster-manage
 import { rasterChannel, vectorChannel } from '#lib/om-layer-defs.js';
 import { isPrefetched } from '#lib/prefetch.js';
 
-import { sourceShowsContours } from './chart-types';
 import { prepareCompareFrame, updateCompareBorders } from './compare';
 import { refreshPopup } from './popup';
 import { RAIN_SNOW } from './precipitation-phase/model';
@@ -153,7 +152,7 @@ export const buildRenderState = (
 				(vectorOptions.arrowStyle === 'particles' && !particlesSupported));
 		const cpuArrows = !!source.arrows && !gpuArrows && !gpuParticles;
 
-		if (terrainPhase ? source.raster || sourceShowsContours(source) : source.raster && cpu) {
+		if (terrainPhase ? source.raster || source.contours : source.raster && cpu) {
 			vectors.push(
 				rasterChannel(
 					sourceKey(source),

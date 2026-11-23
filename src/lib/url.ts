@@ -50,7 +50,6 @@ import {
 
 import { parseSources, serializeSources } from '#lib/chart-encoding.js';
 import { getChartPreset } from '#lib/chart-presets.js';
-import { sourceShowsContours } from '#lib/chart-types.js';
 
 import {
 	CLIP_COUNTRIES_PARAM,
@@ -281,6 +280,8 @@ export const urlParamsToPreferences = () => {
 			// Explicit variable param means plain mode, also when a custom chart
 			// was persisted (its URL form is the `sources` param instead)
 			setPlainVariable(variableRaw);
+		} else if (get(v) === RAIN_SNOW && get(activeChart).presetId === RAIN_SNOW) {
+			applyPreset(RAIN_SNOW);
 		} else if (plainChart && !isDefaultsPlainChart(get(activeChart))) {
 			// The link's vector params changed what the plain chart is built from
 			setPlainVariable(get(v));
@@ -358,7 +359,7 @@ export const getOmUrlForSource = (source: ChartSource, path?: OmPath): string | 
 	if (mode.current === 'dark') result += '&dark=true';
 	if (phase) {
 		if (!source.raster) result += '&phase_fill=false';
-		if (!sourceShowsContours(source)) result += '&contours=false';
+		if (source.contours) result += '&contours=true';
 	} else {
 		const vectorOptions = get(vO);
 		if (vectorOptions.grid) result += '&grid=true';
@@ -450,10 +451,9 @@ const setChartParams = (url: URL, chart: ChartState) => {
 	params.delete('sources');
 	params.delete('variable');
 
-	if (isDefaultsPlainChart(chart) && !chart.sources[0].contours) {
+	if (chart.sources[0].variable !== RAIN_SNOW && isDefaultsPlainChart(chart) && !chart.sources[0].contours) {
 		const variable = chart.sources[0].variable;
-		if (variable === RAIN_SNOW) params.set('chart', RAIN_SNOW);
-		else if (variable !== completeDefaultValues.variable) params.set('variable', variable);
+		if (variable !== completeDefaultValues.variable) params.set('variable', variable);
 	} else if (chart.presetId) {
 		params.set('chart', chart.presetId);
 	} else {

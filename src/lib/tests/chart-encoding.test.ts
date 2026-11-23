@@ -8,7 +8,6 @@ import {
 	sourcesEqual
 } from '#lib/chart-encoding.js';
 import { chartPresets } from '#lib/chart-presets.js';
-import { sourceShowsContours } from '#lib/chart-types.js';
 
 import type { ChartSource } from '#lib/chart-types.js';
 
@@ -50,16 +49,15 @@ describe('serializeSources / parseSources', () => {
 		expect(sourcesEqual(main, eps)).toBe(false);
 	});
 
-	it('defaults to the phase boundary and preserves an explicit off state', () => {
-		const defaultPhase = parseSources('rain_snow')![0];
-		expect(sourceShowsContours(defaultPhase)).toBe(true);
-		expect(serializeSources([defaultPhase])).toBe('rain_snow');
-
-		const disabled = { ...defaultPhase, contours: false };
-		expect(sourcesEqual([disabled], [defaultPhase])).toBe(false);
-		expect(serializeSources([disabled])).toBe('rain_snow:rn');
-		expect(parseSources('rain_snow:rn')).toEqual([disabled]);
-		expect(parseSources('temperature_2m:rn')).toBeUndefined();
+	it('uses ordinary raster and contour flags for Rain & Snow', () => {
+		for (const [token, source] of [
+			['rain_snow', { variable: 'rain_snow', raster: true }],
+			['rain_snow:c', { variable: 'rain_snow', contours: true }],
+			['rain_snow:rc', { variable: 'rain_snow', raster: true, contours: true }]
+		] as const) {
+			expect(parseSources(token)).toEqual([source]);
+			expect(serializeSources([source])).toBe(token);
+		}
 	});
 
 	it('parses contours without an interval (breakpoints mode)', () => {
