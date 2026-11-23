@@ -8,13 +8,14 @@
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
 
+	import { sourceShowsContours } from '#lib/chart-types.js';
 	import { changeOMfileURL } from '#lib/layers.js';
 
 	import SettingsSection from './settings-section.svelte';
 
 	// Whether contours are drawn is decided per source in the chart editor;
 	// the interval settings only matter while some source draws them
-	let contours = $derived($activeChart.sources.some((source) => source.contours));
+	let contours = $derived($activeChart.sources.some(sourceShowsContours));
 	let breakpoints = $derived($vectorOptions.breakpoints);
 
 	const handleContourIntervalChange = () => {

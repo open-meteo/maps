@@ -354,7 +354,7 @@ export const prepareCompareFrame = (): ((barrier?: CommitBarrier) => void) | und
 	if (!nearest) return undefined;
 	compareTime.set(new Date(nearest));
 
-	const available = availableVariablesFor(meta);
+	const available = availableVariablesFor(meta, domainValue);
 	const all = get(chartSources);
 	const sources = all.filter(({ variable }) => available.includes(variable));
 	warnMissingVariables(

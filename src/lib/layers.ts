@@ -30,7 +30,11 @@ import { map as m } from '#lib/stores/map.js';
 import { activeRenderer, gpuFailed } from '#lib/stores/preferences.js';
 import { loading, opacity, preferences as p } from '#lib/stores/preferences.js';
 import { modelRun, time } from '#lib/stores/time.js';
-import { selectedDomain, variable as variableStore } from '#lib/stores/variables.js';
+import {
+	availableVariables,
+	selectedDomain,
+	variable as variableStore
+} from '#lib/stores/variables.js';
 import { type VectorOptions, vectorOptions as vO } from '#lib/stores/vector.js';
 
 import { windIconSizePx, windIconSpacing } from '#lib/arrow-sizing.js';
@@ -53,8 +57,11 @@ import { GpuRasterManager, type GpuRasterSlotSpec } from '#lib/gpu-raster-manage
 import { rasterChannel, vectorChannel } from '#lib/om-layer-defs.js';
 import { isPrefetched } from '#lib/prefetch.js';
 
+import { sourceShowsContours } from './chart-types';
 import { prepareCompareFrame, updateCompareBorders } from './compare';
 import { refreshPopup } from './popup';
+import { RAIN_SNOW } from './precipitation-phase/model';
+import { PHASE_PROTOCOL } from './precipitation-phase/protocol';
 import { gpuCacheMb, omProtocolSettings } from './stores/om-protocol-settings';
 import { getOmUrlForSource } from './url';
 
@@ -124,7 +131,14 @@ export const buildRenderState = (
 			if (source.domain) continue;
 			return undefined;
 		}
-		const url = 'om://' + omUrl;
+		const terrainPhase = source.variable === RAIN_SNOW;
+		if (
+			terrainPhase &&
+			urlFor === getOmUrlForSource &&
+			!get(availableVariables)?.includes(RAIN_SNOW)
+		)
+			continue;
+		const url = terrainPhase ? `${PHASE_PROTOCOL}://${omUrl}` : 'om://' + omUrl;
 
 		// Plain-style arrows render as instanced overlays of the GPU layer (they
 		// morph with the raster blend and follow the globe); the animated wind
@@ -139,7 +153,7 @@ export const buildRenderState = (
 				(vectorOptions.arrowStyle === 'particles' && !particlesSupported));
 		const cpuArrows = !!source.arrows && !gpuArrows && !gpuParticles;
 
-		if (source.raster && cpu) {
+		if (terrainPhase ? source.raster || sourceShowsContours(source) : source.raster && cpu) {
 			vectors.push(
 				rasterChannel(
 					sourceKey(source),
@@ -157,6 +171,7 @@ export const buildRenderState = (
 				raster: true
 			});
 		}
+		if (terrainPhase) continue;
 		if (gpuArrows) {
 			rasters.push({
 				key: `${sourceKey(source)}:arrows`,
