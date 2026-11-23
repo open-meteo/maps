@@ -451,7 +451,11 @@ const setChartParams = (url: URL, chart: ChartState) => {
 	params.delete('sources');
 	params.delete('variable');
 
-	if (chart.sources[0].variable !== RAIN_SNOW && isDefaultsPlainChart(chart) && !chart.sources[0].contours) {
+	if (
+		chart.sources[0].variable !== RAIN_SNOW &&
+		isDefaultsPlainChart(chart) &&
+		!chart.sources[0].contours
+	) {
 		const variable = chart.sources[0].variable;
 		if (variable !== completeDefaultValues.variable) params.set('variable', variable);
 	} else if (chart.presetId) {
