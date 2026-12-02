@@ -27,30 +27,48 @@ describe('urlParamsToPreferences', () => {
 		expect(vectorOptions.grid).toBe(true);
 	});
 
-	it('draws contours on the default chart when the link has no variable', async () => {
+	it('draws contours on the default chart when an older link has no variable', async () => {
 		const { sources, params } = await open('?contours=true');
 		expect(sources).toEqual([{ variable: 'temperature_2m', raster: true, contours: true }]);
-		expect(params.has('sources')).toBe(false);
+		expect(params.toString()).toBe('sources=temperature_2m%3Arc');
 	});
 
-	it('restores the contour spacing the settings wrote to the link', async () => {
-		const { vectorOptions, sources } = await open(
-			'?contours=true&contour_interval=5&interval_on_breakpoints=false'
+	it('applies the contour spacing of an older link, then carries it in sources', async () => {
+		const { vectorOptions, sources, params } = await open(
+			'?variable=pressure_msl&contours=true&contour_interval=5&interval_on_breakpoints=false'
 		);
 		expect(vectorOptions).toMatchObject({ breakpoints: false, contourInterval: 5 });
 		expect(sources[0].contourInterval).toBe(5);
+		expect(params.toString()).toBe('sources=pressure_msl%3Arc5');
 	});
 
-	it('still reads the interval under its former name and renames it', async () => {
+	it('still reads the interval under its first name', async () => {
 		const { vectorOptions, params } = await open('?interval=5');
 		expect(vectorOptions.contourInterval).toBe(5);
-		expect(params.get('contour_interval')).toBe('5');
-		expect(params.has('interval')).toBe(false);
+		expect(params.toString()).toBe('');
+	});
+
+	it('reads contours from sources without changing the settings', async () => {
+		const { vectorOptions, sources, params } = await open('?sources=temperature_2m:rc5');
+		expect(sources).toEqual([
+			{ variable: 'temperature_2m', raster: true, contours: true, contourInterval: 5 }
+		]);
+		expect(vectorOptions).toMatchObject({ contours: false, contourInterval: 2 });
+		expect(params.get('sources')).toBe('temperature_2m:rc5');
 	});
 
 	it('leaves the defaults alone', async () => {
 		await open('?contours=true&interval=5');
 		const { defaultVectorOptions } = await import('#lib/stores/vector.js');
 		expect(defaultVectorOptions).toMatchObject({ contours: false, contourInterval: 2 });
+	});
+});
+
+describe('updateUrl', () => {
+	it('drops a param that is back on a false default', async () => {
+		const { params } = await open('?grid=true');
+		const { updateUrl } = await import('#lib/url.js');
+		await updateUrl('grid', 'false');
+		expect(params.has('grid')).toBe(false);
 	});
 });
