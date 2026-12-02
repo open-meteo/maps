@@ -16,8 +16,16 @@ import { DEFAULT_DOMAIN, DEFAULT_VARIABLE } from '#lib/constants.js';
 
 import { metaJson } from './time';
 
+export const isKnownDomain = (value: string) =>
+	domainOptions.some((domainOption) => domainOption.value === value);
+
 export const defaultDomain = DEFAULT_DOMAIN;
-export const domain = persisted('domain', defaultDomain);
+// A stored domain can outlive its definition (a removed model, a preview build
+// with other domains). Nearly every element reads the domain, so an unknown
+// one is replaced on read instead of breaking them all.
+export const domain = persisted('domain', defaultDomain, {
+	beforeRead: (stored) => (isKnownDomain(stored) ? stored : defaultDomain)
+});
 
 export const defaultVariable = DEFAULT_VARIABLE;
 export const variable = persisted('variable', defaultVariable);
