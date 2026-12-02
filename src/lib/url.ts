@@ -141,7 +141,7 @@ export const urlParamsToPreferences = () => {
 			toast('Unknown domain: ' + domain);
 			url.searchParams.delete('domain');
 		}
-		if (get(d) !== 'dwd_icon') {
+		if (get(d) !== completeDefaultValues.domain) {
 			url.searchParams.set('domain', get(d));
 		}
 	}
