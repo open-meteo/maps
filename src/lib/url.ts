@@ -34,7 +34,7 @@ import {
 } from '#lib/stores/preferences.js';
 import { modelRun as mR, modelRunLocked as mRL, metaJson, time } from '#lib/stores/time.js';
 import { domain as d, isKnownDomain, variable as v } from '#lib/stores/variables.js';
-import { vectorOptions as vO } from '#lib/stores/vector.js';
+import { defaultVectorOptions, vectorOptions as vO } from '#lib/stores/vector.js';
 
 import { parseSources, serializeSources } from '#lib/chart-encoding.js';
 import { getChartPreset } from '#lib/chart-presets.js';
@@ -104,7 +104,10 @@ const parseUrlTime = (raw: string | null): Date | undefined => {
 export const urlParamsToPreferences = () => {
 	const url = get(u);
 	const preferences = get(p);
-	const vectorOptions = get(vO);
+	// A copy: a fresh profile's store holds the defaults object itself
+	const vectorOptions = { ...get(vO) };
+	// Before the link's vector params apply, since a plain chart is built from them
+	const plainChart = isDefaultsPlainChart(get(activeChart));
 
 	const params = new URLSearchParams(url.search);
 
@@ -151,6 +154,13 @@ export const urlParamsToPreferences = () => {
 	const locationFromUrl = parseCoordinates(params.get('lat'), params.get('lon'));
 	if (locationFromUrl) selectedLocation.set(locationFromUrl);
 
+	const gridRaw = params.get('grid');
+	if (gridRaw !== null) {
+		vectorOptions.grid = gridRaw === 'true';
+	} else if (vectorOptions.grid) {
+		url.searchParams.set('grid', String(vectorOptions.grid));
+	}
+
 	const arrowsRaw = params.get('arrows');
 	if (arrowsRaw !== null) {
 		vectorOptions.arrows = arrowsRaw === 'true';
@@ -174,11 +184,23 @@ export const urlParamsToPreferences = () => {
 		url.searchParams.set('contours', String(vectorOptions.contours));
 	}
 
-	const intervalRaw = params.get('interval');
-	if (intervalRaw !== null) {
+	const breakpointsRaw = params.get('interval_on_breakpoints');
+	if (breakpointsRaw !== null) {
+		vectorOptions.breakpoints = breakpointsRaw === 'true';
+	} else if (!vectorOptions.breakpoints) {
+		url.searchParams.set('interval_on_breakpoints', String(vectorOptions.breakpoints));
+	}
+
+	// `interval` is the name this function wrote before it matched the settings
+	const intervalRaw = params.get('contour_interval') ?? params.get('interval');
+	if (intervalRaw !== null && Number.isFinite(Number(intervalRaw))) {
 		vectorOptions.contourInterval = Number(intervalRaw);
-	} else if (vectorOptions.contourInterval !== 2) {
-		url.searchParams.set('interval', String(vectorOptions.contourInterval));
+	}
+	url.searchParams.delete('interval');
+	if (vectorOptions.contourInterval !== defaultVectorOptions.contourInterval) {
+		url.searchParams.set('contour_interval', String(vectorOptions.contourInterval));
+	} else {
+		url.searchParams.delete('contour_interval');
 	}
 
 	const clipCountries = parseClipCountriesParam(params.get(CLIP_COUNTRIES_PARAM));
@@ -215,11 +237,15 @@ export const urlParamsToPreferences = () => {
 			// Explicit variable param means plain mode, also when a custom chart
 			// was persisted (its URL form is the `sources` param instead)
 			setPlainVariable(variableRaw);
-		} else if (!isDefaultsPlainChart(get(activeChart))) {
+		} else if (!plainChart) {
 			// Persisted custom chart: reflect it in the URL so it survives reloads
 			url.searchParams.set('sources', serializeSources(get(activeChart).sources));
-		} else if (get(v) !== 'temperature_2m') {
-			url.searchParams.set('variable', get(v));
+		} else {
+			// The link's vector params changed what the plain chart is built from
+			if (!isDefaultsPlainChart(get(activeChart))) setPlainVariable(get(v));
+			if (get(v) !== 'temperature_2m') {
+				url.searchParams.set('variable', get(v));
+			}
 		}
 	}
 };
