@@ -14,6 +14,7 @@ import {
 	DEFAULT_CACHE_BLOCK_SIZE_KB,
 	DEFAULT_CACHE_MAX_BYTES_MB,
 	DEFAULT_COLOR_BLEND,
+	DEFAULT_DOMAIN,
 	DEFAULT_INTERPOLATION,
 	DEFAULT_OPACITY,
 	DEFAULT_PREFERENCES,
@@ -149,7 +150,7 @@ export const resetStates = async () => {
 	now.set(new Date());
 	time.set(new Date(currentTimeStep));
 
-	domain.set('dwd_icon');
+	domain.set(DEFAULT_DOMAIN);
 	variable.set('temperature_2m');
 	// After the vector defaults above so the plain chart is built from them.
 	// Saved charts are user data and deliberately survive a reset.
