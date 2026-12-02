@@ -59,7 +59,7 @@ export const updateUrl = async (
 	const url = get(u);
 	if (!url) return;
 
-	if (!defaultValue && urlParam && completeDefaultValues[urlParam]) {
+	if (!defaultValue && urlParam && completeDefaultValues[urlParam] !== undefined) {
 		defaultValue = String(completeDefaultValues[urlParam]);
 	}
 
@@ -104,7 +104,10 @@ const parseUrlTime = (raw: string | null): Date | undefined => {
 export const urlParamsToPreferences = () => {
 	const url = get(u);
 	const preferences = get(p);
-	const vectorOptions = get(vO);
+	// A copy: a fresh profile's store holds the defaults object itself
+	const vectorOptions = { ...get(vO) };
+	// Before the link's vector params apply, since a plain chart is built from them
+	const plainChart = isDefaultsPlainChart(get(activeChart));
 
 	const params = new URLSearchParams(url.search);
 
@@ -151,6 +154,13 @@ export const urlParamsToPreferences = () => {
 	const locationFromUrl = parseCoordinates(params.get('lat'), params.get('lon'));
 	if (locationFromUrl) selectedLocation.set(locationFromUrl);
 
+	const gridRaw = params.get('grid');
+	if (gridRaw !== null) {
+		vectorOptions.grid = gridRaw === 'true';
+	} else if (vectorOptions.grid) {
+		url.searchParams.set('grid', String(vectorOptions.grid));
+	}
+
 	const arrowsRaw = params.get('arrows');
 	if (arrowsRaw !== null) {
 		vectorOptions.arrows = arrowsRaw === 'true';
@@ -167,18 +177,18 @@ export const urlParamsToPreferences = () => {
 		url.searchParams.set('arrow_style', vectorOptions.arrowStyle);
 	}
 
+	// Contours travel in the chart's `sources` param. Older links carried them
+	// as settings: those still apply, then leave the URL.
 	const contoursRaw = params.get('contours');
-	if (contoursRaw !== null) {
-		vectorOptions.contours = contoursRaw === 'true';
-	} else if (vectorOptions.contours) {
-		url.searchParams.set('contours', String(vectorOptions.contours));
-	}
-
-	const intervalRaw = params.get('interval');
-	if (intervalRaw !== null) {
+	if (contoursRaw !== null) vectorOptions.contours = contoursRaw === 'true';
+	const breakpointsRaw = params.get('interval_on_breakpoints');
+	if (breakpointsRaw !== null) vectorOptions.breakpoints = breakpointsRaw === 'true';
+	const intervalRaw = params.get('contour_interval') ?? params.get('interval');
+	if (intervalRaw !== null && Number.isFinite(Number(intervalRaw))) {
 		vectorOptions.contourInterval = Number(intervalRaw);
-	} else if (vectorOptions.contourInterval !== 2) {
-		url.searchParams.set('interval', String(vectorOptions.contourInterval));
+	}
+	for (const param of ['contours', 'interval_on_breakpoints', 'contour_interval', 'interval']) {
+		url.searchParams.delete(param);
 	}
 
 	const clipCountries = parseClipCountriesParam(params.get(CLIP_COUNTRIES_PARAM));
@@ -215,13 +225,14 @@ export const urlParamsToPreferences = () => {
 			// Explicit variable param means plain mode, also when a custom chart
 			// was persisted (its URL form is the `sources` param instead)
 			setPlainVariable(variableRaw);
-		} else if (!isDefaultsPlainChart(get(activeChart))) {
-			// Persisted custom chart: reflect it in the URL so it survives reloads
-			url.searchParams.set('sources', serializeSources(get(activeChart).sources));
-		} else if (get(v) !== 'temperature_2m') {
-			url.searchParams.set('variable', get(v));
+		} else if (plainChart && !isDefaultsPlainChart(get(activeChart))) {
+			// The link's vector params changed what the plain chart is built from
+			setPlainVariable(get(v));
 		}
 	}
+	// Also when the link named no chart: a persisted one shows in the URL, so
+	// it survives reloads
+	setChartParams(url, get(activeChart));
 };
 
 // Hashes for the clipping/color URL params, re-derived only when the settings
@@ -332,19 +343,17 @@ export const syncLocationToUrl = async (location: SelectedLocation | undefined):
 };
 
 /**
- * Write the active chart to the URL. A defaults-derived plain chart keeps the
- * legacy `variable` param (backward-compatible links); an unmodified preset
- * uses `chart=<id>`; anything else the explicit `sources` encoding.
+ * Set the chart's URL params. A defaults-derived plain chart keeps the legacy
+ * `variable` param (backward-compatible links), unless it draws contours:
+ * those have no param of their own. An unmodified preset uses `chart=<id>`;
+ * anything else the explicit `sources` encoding.
  */
-export const syncChartToUrl = async (chart: ChartState): Promise<void> => {
-	const url = get(u);
-	if (!url) return;
-
+const setChartParams = (url: URL, chart: ChartState) => {
 	url.searchParams.delete('chart');
 	url.searchParams.delete('sources');
 	url.searchParams.delete('variable');
 
-	if (isDefaultsPlainChart(chart)) {
+	if (isDefaultsPlainChart(chart) && !chart.sources[0].contours) {
 		const variable = chart.sources[0].variable;
 		if (variable !== completeDefaultValues.variable) {
 			url.searchParams.set('variable', variable);
@@ -354,7 +363,14 @@ export const syncChartToUrl = async (chart: ChartState): Promise<void> => {
 	} else {
 		url.searchParams.set('sources', serializeSources(chart.sources));
 	}
+};
 
+/** Write the active chart to the URL. */
+export const syncChartToUrl = async (chart: ChartState): Promise<void> => {
+	const url = get(u);
+	if (!url) return;
+
+	setChartParams(url, chart);
 	await updateUrl();
 };
 

@@ -2,14 +2,13 @@
 	import { toast } from 'svelte-sonner';
 
 	import { activeChart, applyContourIntervalToActiveChart } from '#lib/stores/chart.js';
-	import { defaultVectorOptions, vectorOptions } from '#lib/stores/vector.js';
+	import { vectorOptions } from '#lib/stores/vector.js';
 
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Label } from '#lib/components/ui/label/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
 
 	import { changeOMfileURL } from '#lib/layers.js';
-	import { updateUrl } from '#lib/url.js';
 
 	import SettingsSection from './settings-section.svelte';
 
@@ -19,11 +18,6 @@
 	let breakpoints = $derived($vectorOptions.breakpoints);
 
 	const handleContourIntervalChange = () => {
-		updateUrl(
-			'contour_interval',
-			String($vectorOptions.contourInterval),
-			String(defaultVectorOptions.contourInterval) // different urlParam and key
-		);
 		if (contours) {
 			applyContourIntervalToActiveChart();
 			changeOMfileURL();
@@ -38,12 +32,6 @@
 			class="cursor-pointer"
 			bind:checked={$vectorOptions.breakpoints}
 			onCheckedChange={() => {
-				updateUrl(
-					'interval_on_breakpoints',
-					String(breakpoints),
-					String(defaultVectorOptions.breakpoints) // key is different
-				);
-
 				if (contours) {
 					applyContourIntervalToActiveChart();
 					changeOMfileURL();
