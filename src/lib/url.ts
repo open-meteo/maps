@@ -33,7 +33,7 @@ import {
 	url as u
 } from '#lib/stores/preferences.js';
 import { modelRun as mR, modelRunLocked as mRL, metaJson, time } from '#lib/stores/time.js';
-import { domain as d, variable as v } from '#lib/stores/variables.js';
+import { domain as d, isKnownDomain, variable as v } from '#lib/stores/variables.js';
 import { vectorOptions as vO } from '#lib/stores/vector.js';
 
 import { parseSources, serializeSources } from '#lib/chart-encoding.js';
@@ -91,6 +91,16 @@ export const updateUrl = async (
 	goto(fullUrl, { shallow: true, replace: true });
 };
 
+/** A malformed time in a link is ignored instead of failing the whole startup. */
+const parseUrlTime = (raw: string | null): Date | undefined => {
+	if (raw?.length !== 15) return undefined;
+	try {
+		return parseISOWithoutTimezone(raw);
+	} catch {
+		return undefined;
+	}
+};
+
 export const urlParamsToPreferences = () => {
 	const url = get(u);
 	const preferences = get(p);
@@ -98,15 +108,15 @@ export const urlParamsToPreferences = () => {
 
 	const params = new URLSearchParams(url.search);
 
-	const urlModelTime = params.get('model_run');
-	if (urlModelTime?.length === 15) {
-		mR.set(parseISOWithoutTimezone(urlModelTime));
+	const urlModelRun = parseUrlTime(params.get('model_run'));
+	if (urlModelRun) {
+		mR.set(urlModelRun);
 		mRL.set(true);
 	}
 
-	const urlTime = params.get('time');
-	if (urlTime?.length === 15) {
-		time.set(parseISOWithoutTimezone(urlTime));
+	const urlTime = parseUrlTime(params.get('time'));
+	if (urlTime) {
+		time.set(urlTime);
 	}
 
 	const syncBoolParam = (paramKey: string, prefKey: keyof Preferences, writeIfDefault: boolean) => {
@@ -124,10 +134,16 @@ export const urlParamsToPreferences = () => {
 	syncBoolParam('clip_water', 'clipWater', false);
 
 	const domain = params.get('domain');
-	if (domain) {
+	if (domain && isKnownDomain(domain)) {
 		d.set(domain);
-	} else if (get(d) !== 'dwd_icon') {
-		url.searchParams.set('domain', get(d));
+	} else {
+		if (domain) {
+			toast('Unknown domain: ' + domain);
+			url.searchParams.delete('domain');
+		}
+		if (get(d) !== 'dwd_icon') {
+			url.searchParams.set('domain', get(d));
+		}
 	}
 
 	// Only stored here: the map does not exist yet, it opens on the location
