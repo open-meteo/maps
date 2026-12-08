@@ -2,7 +2,8 @@
  * Orange outline of the grid cell under the popup: the model's own cell whose
  * node the popup value is read from. Cells fade in as the popup enters them
  * and out as it leaves, so a popup following the mouse trails a short wake of
- * fading cells instead of a box jumping from cell to cell.
+ * fading cells instead of a box jumping from cell to cell. Each cell is drawn
+ * on the map the popup sat on: the main map, or the compare map on its half.
  */
 import { get } from 'svelte/store';
 
@@ -25,6 +26,8 @@ const CELL_EASE = 0.2;
 
 interface FadingCell {
 	ring: Ring;
+	/** The map the cell is drawn on. */
+	map: maplibregl.Map;
 	opacity: number;
 	/** 1 while the popup is in the cell, 0 once it has left. */
 	target: 0 | 1;
@@ -72,12 +75,6 @@ const ensureLayers = (map: mapboxgl.Map): boolean => {
 /** Ease every cell toward its target opacity and redraw, until all have landed. */
 const stepCells = (): void => {
 	frame = 0;
-	const map = get(m);
-	if (!map) return;
-	if (!ensureLayers(map)) {
-		frame = requestAnimationFrame(stepCells);
-		return;
-	}
 
 	let settled = true;
 	for (const cell of cells) {
@@ -86,27 +83,47 @@ const stepCells = (): void => {
 		cell.opacity = Math.abs(cell.target - next) < 0.01 ? cell.target : next;
 		if (cell.opacity !== cell.target) settled = false;
 	}
-	cells = cells.filter((cell) => cell.opacity > 0);
 
-	(map.getSource(SOURCE_ID) as mapboxgl.GeoJSONSource).setData({
-		type: 'FeatureCollection',
-		features: cells.map((cell) => ({
-			type: 'Feature',
-			geometry: { type: 'Polygon', coordinates: [cell.ring] },
-			properties: { opacity: cell.opacity }
-		}))
-	});
+	// Per map, including one whose last cell has just faded out
+	for (const map of new Set(cells.map((cell) => cell.map))) {
+		if (!ensureLayers(map)) {
+			settled = false;
+			continue;
+		}
+		(map.getSource(SOURCE_ID) as maplibregl.GeoJSONSource).setData({
+			type: 'FeatureCollection',
+			features: cells
+				.filter((cell) => cell.map === map && cell.opacity > 0)
+				.map((cell) => ({
+					type: 'Feature',
+					geometry: { type: 'Polygon', coordinates: [cell.ring] },
+					properties: { opacity: cell.opacity }
+				}))
+		});
+	}
+	cells = cells.filter((cell) => cell.opacity > 0);
 	if (!settled) frame = requestAnimationFrame(stepCells);
 };
 
 /**
- * Show the cell outlined by `ring` (a closed `[lon, lat]` ring), fading out any
- * other cell still shown; undefined fades them all out.
+ * Show the cell outlined by `ring` (a closed `[lon, lat]` ring) on `map`, the
+ * main map unless given, fading out any other cell still shown; undefined
+ * fades them all out.
  */
-export const showPopupCell = (ring: Ring | undefined): void => {
-	for (const cell of cells) cell.target = ring && sameRing(cell.ring, ring) ? 1 : 0;
-	if (ring && !cells.some((cell) => cell.target === 1)) {
-		cells.push({ ring, opacity: 0, target: 1 });
+export const showPopupCell = (
+	ring: Ring | undefined,
+	map: maplibregl.Map | undefined = get(m)
+): void => {
+	for (const cell of cells) {
+		cell.target = ring && cell.map === map && sameRing(cell.ring, ring) ? 1 : 0;
+	}
+	if (ring && map && !cells.some((cell) => cell.target === 1)) {
+		cells.push({ ring, map, opacity: 0, target: 1 });
 	}
 	if (cells.length && !frame) frame = requestAnimationFrame(stepCells);
+};
+
+/** Forget the cells drawn on a map ahead of its removal: it can no longer be redrawn. */
+export const dropPopupCells = (map: maplibregl.Map): void => {
+	cells = cells.filter((cell) => cell.map !== map);
 };

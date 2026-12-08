@@ -18,6 +18,7 @@ import { GlobeButton } from '#lib/components/buttons/index.js';
 
 import { BEFORE_LAYER_RASTER, HILLSHADE_LAYER } from '#lib/constants.js';
 
+import { reloadCompareStyle } from './compare';
 import { addOmFileLayers } from './layers';
 import { LOCATION_ZOOM, clearLocation } from './location';
 import { registerOmProtocol } from './om-adapter';
@@ -138,8 +139,7 @@ export const addTerrainSource = (map: mapboxgl.Map, name: string = 'terrainSourc
 	});
 };
 
-export const addHillshadeLayer = () => {
-	const map = get(m);
+export const addHillshadeLayer = (map: maplibregl.Map | undefined = get(m)) => {
 	if (!map) return;
 
 	map.addLayer(
@@ -196,6 +196,7 @@ export const reloadStyles = () => {
 		const map = get(m);
 		if (!map) return;
 		map.setStyle(style);
+		reloadCompareStyle();
 		map.once('styledata', () => {
 			setTimeout(() => {
 				addTerrainSource(map);
