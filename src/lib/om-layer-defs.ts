@@ -20,12 +20,11 @@ import {
 } from '#lib/chart-styles.js';
 
 import { Z_INDEX } from './map-controls';
-import { omAdapter } from './om-adapter';
+import { createRasterSource, omAdapter } from './om-adapter';
 
 import type { ChannelLayerDef, FrameChannel } from '#lib/frame-manager.js';
 import type { ArrowStyle } from '@openmeteo/weather-map-layer';
 import type { FeatureLike } from 'ol/Feature';
-import type DataTile from 'ol/source/DataTile';
 import type VectorTileSource from 'ol/source/VectorTile';
 
 export const rasterChannel = (
@@ -45,7 +44,7 @@ export const rasterChannel = (
 			zIndex: Z_INDEX.raster,
 			create: () =>
 				new WebGLTile({
-					source: omAdapter.createRasterSource(url) as unknown as DataTile,
+					source: createRasterSource(url),
 					opacity: 0
 				})
 		}
