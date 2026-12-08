@@ -48,9 +48,9 @@ let stemDiv: HTMLDivElement | undefined;
 
 // The maps the popup can sit on, each with the frame its values are read
 // from: the main map, and the compare map while it exists (see addPopup)
-const hosts = new Map<maplibregl.Map, () => Map<string, string>>();
+const hosts = new Map<mapboxgl.Map, () => Map<string, string>>();
 // The map the popup sits on: the one the pointer was last over
-let popupMap: maplibregl.Map | undefined;
+let popupMap: mapboxgl.Map | undefined;
 const activeUrls = (): Map<string, string> =>
 	(popupMap ? hosts.get(popupMap)?.() : undefined) ?? getActiveOmUrls();
 
@@ -622,8 +622,8 @@ const updatePopupContent = async (coordinates: mapboxgl.LngLat): Promise<void> =
  * last was, else the main map), and update its content.
  */
 export const renderPopup = async (
-	coordinates: maplibregl.LngLat,
-	map: maplibregl.Map | undefined = popupMap ?? get(m)
+	coordinates: mapboxgl.LngLat,
+	map: mapboxgl.Map | undefined = popupMap ?? get(m)
 ): Promise<void> => {
 	if (!get(popupMode) || !map) return;
 	popupMap = map;
@@ -704,7 +704,7 @@ export const suppressPopupTap = (ms: number = DOUBLE_TAP_WINDOW_MS): void => {
  * are read from. The main map by default, the compare map while comparing.
  */
 export const addPopup = (
-	map: maplibregl.Map | undefined = get(m),
+	map: mapboxgl.Map | undefined = get(m),
 	urls: () => Map<string, string> = getActiveOmUrls
 ): void => {
 	if (!map) return;
@@ -790,7 +790,7 @@ export const removePopup = (): void => {
  * Forget a map the popup was bound to, ahead of its removal; a popup sitting
  * on it moves back to the main map.
  */
-export const removePopupHost = (map: maplibregl.Map): void => {
+export const removePopupHost = (map: mapboxgl.Map): void => {
 	hosts.delete(map);
 	dropPopupCells(map);
 	if (popupMap !== map) return;

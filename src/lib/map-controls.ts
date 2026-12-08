@@ -139,7 +139,7 @@ export const addTerrainSource = (map: mapboxgl.Map, name: string = 'terrainSourc
 	});
 };
 
-export const addHillshadeLayer = (map: maplibregl.Map | undefined = get(m)) => {
+export const addHillshadeLayer = (map: mapboxgl.Map | undefined = get(m)) => {
 	if (!map) return;
 
 	map.addLayer(

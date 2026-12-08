@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type * as maplibregl from 'maplibre-gl';
+import type * as mapboxgl from 'mapbox-gl';
 
 vi.mock('#lib/stores/map.js', async () => {
 	const { writable } = await import('svelte/store');
@@ -41,7 +41,7 @@ const fakeMap = () => {
 		},
 		getLayer: () => undefined,
 		addLayer: vi.fn()
-	} as unknown as maplibregl.Map;
+	} as unknown as mapboxgl.Map;
 	return { map, drawn, draws: () => source?.setData.mock.calls.length ?? 0 };
 };
 

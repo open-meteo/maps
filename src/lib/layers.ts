@@ -40,6 +40,7 @@ import { omProtocolSettings } from './stores/om-protocol-settings';
 import { getOmUrlForSource } from './url';
 
 import type { ChartSource } from '#lib/chart-types.js';
+import type * as mapboxgl from 'mapbox-gl';
 
 let frameManager: FrameManager | undefined;
 /** Main and compare map frames commit in step (see CommitBarrier). */
@@ -191,7 +192,7 @@ export class SeamlessBorderOverlay {
 	// them flash.
 	private lastSignature: string | null = null;
 
-	constructor(private readonly map: maplibregl.Map) {}
+	constructor(private readonly map: mapboxgl.Map) {}
 
 	private remove(): void {
 		const map = this.map;

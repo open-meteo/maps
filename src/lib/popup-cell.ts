@@ -27,7 +27,7 @@ const CELL_EASE = 0.2;
 interface FadingCell {
 	ring: Ring;
 	/** The map the cell is drawn on. */
-	map: maplibregl.Map;
+	map: mapboxgl.Map;
 	opacity: number;
 	/** 1 while the popup is in the cell, 0 once it has left. */
 	target: 0 | 1;
@@ -90,7 +90,7 @@ const stepCells = (): void => {
 			settled = false;
 			continue;
 		}
-		(map.getSource(SOURCE_ID) as maplibregl.GeoJSONSource).setData({
+		(map.getSource(SOURCE_ID) as mapboxgl.GeoJSONSource).setData({
 			type: 'FeatureCollection',
 			features: cells
 				.filter((cell) => cell.map === map && cell.opacity > 0)
@@ -112,7 +112,7 @@ const stepCells = (): void => {
  */
 export const showPopupCell = (
 	ring: Ring | undefined,
-	map: maplibregl.Map | undefined = get(m)
+	map: mapboxgl.Map | undefined = get(m)
 ): void => {
 	for (const cell of cells) {
 		cell.target = ring && cell.map === map && sameRing(cell.ring, ring) ? 1 : 0;
@@ -124,6 +124,6 @@ export const showPopupCell = (
 };
 
 /** Forget the cells drawn on a map ahead of its removal: it can no longer be redrawn. */
-export const dropPopupCells = (map: maplibregl.Map): void => {
+export const dropPopupCells = (map: mapboxgl.Map): void => {
 	cells = cells.filter((cell) => cell.map !== map);
 };

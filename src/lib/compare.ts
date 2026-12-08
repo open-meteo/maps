@@ -14,7 +14,7 @@ import {
 	domainOptions,
 	getConcreteDomainValue
 } from '@openmeteo/weather-map-layer';
-import * as maplibregl from 'maplibre-gl';
+import mapboxgl from 'mapbox-gl';
 import { toast } from 'svelte-sonner';
 
 import { chartSources } from '#lib/stores/chart.js';
@@ -41,7 +41,7 @@ import { addPopup, refreshPopup, removePopupHost } from '#lib/popup.js';
 import { findTimeStep } from '#lib/time-utils.js';
 import { getOmUrlForSource } from '#lib/url.js';
 
-let compareMap: maplibregl.Map | undefined;
+let compareMap: mapboxgl.Map | undefined;
 let frameManager: FrameManager | undefined;
 let seamlessBorders: SeamlessBorderOverlay | undefined;
 let unsyncCameras: (() => void) | undefined;
@@ -54,7 +54,7 @@ let unfollowPreferences: (() => void) | undefined;
 // once per combination rather than on every time step
 let warnedMissing = '';
 
-const cameraOf = (map: maplibregl.Map): maplibregl.CameraOptions => ({
+const cameraOf = (map: mapboxgl.Map): mapboxgl.CameraOptions => ({
 	center: map.getCenter(),
 	zoom: map.getZoom(),
 	bearing: map.getBearing(),
@@ -69,15 +69,15 @@ const cameraOf = (map: maplibregl.Map): maplibregl.CameraOptions => ({
  * zoom) would cut a gesture begun on the other map on every frame; its
  * animation is stopped as soon as the visitor takes the other map.
  */
-const syncCameras = (main: maplibregl.Map, compare: maplibregl.Map): (() => void) => {
+const syncCameras = (main: mapboxgl.Map, compare: mapboxgl.Map): (() => void) => {
 	let syncing = false;
-	const follow = (from: maplibregl.Map, to: maplibregl.Map) => () => {
+	const follow = (from: mapboxgl.Map, to: mapboxgl.Map) => () => {
 		if (syncing) return;
 		syncing = true;
 		to.jumpTo(cameraOf(from));
 		syncing = false;
 	};
-	const takeOver = (other: maplibregl.Map) => () => other.stop();
+	const takeOver = (other: mapboxgl.Map) => () => other.stop();
 	const onMainMove = follow(main, compare);
 	const onCompareMove = follow(compare, main);
 	const onMainGesture = takeOver(compare);
@@ -111,15 +111,17 @@ const syncCameras = (main: maplibregl.Map, compare: maplibregl.Map): (() => void
 const TERRA_DRAW_SOURCES = ['td-polygon', 'td-linestring', 'td-point'];
 
 const mirrorTerraDrawSource = (
-	main: maplibregl.Map,
-	compare: maplibregl.Map,
+	main: mapboxgl.Map,
+	compare: mapboxgl.Map,
 	sourceId: string
 ): void => {
 	if (!compareStyleReady) return;
-	const source = main.getSource(sourceId) as maplibregl.GeoJSONSource | undefined;
+	const source = main.getSource(sourceId) as mapboxgl.GeoJSONSource | undefined;
 	if (!source) return;
 	const { data } = source.serialize();
-	const copy = compare.getSource(sourceId) as maplibregl.GeoJSONSource | undefined;
+	// Mapbox types the data as optional; a source without any has nothing to mirror
+	if (!data) return;
+	const copy = compare.getSource(sourceId) as mapboxgl.GeoJSONSource | undefined;
 	if (copy) {
 		copy.setData(data);
 		return;
@@ -138,8 +140,8 @@ const mirrorAllTerraDrawSources = (): void => {
 	for (const sourceId of TERRA_DRAW_SOURCES) mirrorTerraDrawSource(main, compareMap, sourceId);
 };
 
-const mirrorTerraDraw = (main: maplibregl.Map, compare: maplibregl.Map): (() => void) => {
-	const onSourceData = (e: maplibregl.MapSourceDataEvent) => {
+const mirrorTerraDraw = (main: mapboxgl.Map, compare: mapboxgl.Map): (() => void) => {
+	const onSourceData = (e: mapboxgl.MapSourceDataEvent) => {
 		if (e.tile || !e.sourceId || !TERRA_DRAW_SOURCES.includes(e.sourceId)) return;
 		mirrorTerraDrawSource(main, compare, e.sourceId);
 	};
@@ -155,7 +157,7 @@ const mirrorTerraDraw = (main: maplibregl.Map, compare: maplibregl.Map): (() => 
  * with hillshade: its control goes away with the hillshade (see
  * HillshadeButton), which leaves the preference behind.
  */
-const applyBasemapPreferences = (map: maplibregl.Map): void => {
+const applyBasemapPreferences = (map: mapboxgl.Map): void => {
 	const { hillshade, terrain } = get(preferences);
 	const hasHillshade = !!map.getLayer(HILLSHADE_LAYER);
 	if (hillshade && !hasHillshade) {
@@ -207,7 +209,7 @@ export const createCompareMap = async (container: HTMLElement): Promise<void> =>
 	// Compare mode was left while the style loaded
 	if (!container.isConnected) return;
 
-	const map = new maplibregl.Map({
+	const map = new mapboxgl.Map({
 		container,
 		style,
 		...cameraOf(main),

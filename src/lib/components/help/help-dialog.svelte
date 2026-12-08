@@ -351,7 +351,7 @@
 					</div>
 
 					<div class="flex items-center gap-2">
-						<div class="maplibregl-ctrl maplibregl-ctrl-group" title="Compare domains">
+						<div class="mapboxgl-ctrl mapboxgl-ctrl-group" title="Compare domains">
 							<button
 								style="display:flex;justify-content:center;align-items:center;"
 								aria-label="Explanation Compare Button"
@@ -376,7 +376,7 @@
 					</div>
 
 					<div class="flex items-center gap-2">
-						<div class="maplibregl-ctrl maplibregl-ctrl-group" title="Hillshade">
+						<div class="mapboxgl-ctrl mapboxgl-ctrl-group" title="Hillshade">
 							<button
 								style="display:flex;justify-content:center;align-items:center;"
 								aria-label="Explanation Hillshade Button"
