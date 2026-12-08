@@ -226,7 +226,9 @@
 
 .maplibregl-ctrl-bottom-right {
 	transition-duration: 500ms;
-	z-index: 0;
+	/* Above the compare map, which covers the main map and comes after it in
+	   the page: at 0 the attribution was hidden right of the divider */
+	z-index: 1;
 }
 
 /* Raised above the time selector when the two would overlap horizontally

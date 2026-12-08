@@ -3,30 +3,40 @@
 	import ChevronsUpDownIcon from '@lucide/svelte/icons/chevrons-up-down';
 	import { domainGroups, domainOptions } from '@openmeteo/weather-map-layer';
 
-	import { leaveLocalOmFile, localOmFile } from '#lib/stores/local-file.js';
-	import { domainSelectionOpen as dSO, domain, selectedDomain } from '#lib/stores/variables.js';
-
 	import * as Command from '#lib/components/ui/command/index.js';
 	import * as Popover from '#lib/components/ui/popover/index.js';
 
 	import { rankedFilter, scrollSelectedToTop } from './selection-utils';
 
+	interface Props {
+		/** Domain shown as the current one. */
+		selected: string | undefined;
+		/** Shown in place of the domain's name: a dropped file's. */
+		label?: string;
+		onSelect: (value: string) => void;
+		open?: boolean;
+	}
+
+	let { selected, label, onSelect, open = $bindable(false) }: Props = $props();
+
+	const selectedLabel = $derived(domainOptions.find(({ value }) => value === selected)?.label);
+
 	$effect(() => {
-		if ($dSO) scrollSelectedToTop($selectedDomain.value);
+		if (open) scrollSelectedToTop(selected);
 	});
 </script>
 
-<Popover.Root bind:open={$dSO}>
+<Popover.Root bind:open>
 	<Popover.Trigger
-		class="hover:bg-primary/10 flex h-8.5 w-full shrink-0 cursor-pointer items-center justify-between gap-1 rounded px-3 text-sm font-semibold {$dSO
+		class="hover:bg-primary/10 flex h-8.5 w-full shrink-0 cursor-pointer items-center justify-between gap-1 rounded px-3 text-sm font-semibold {open
 			? 'bg-primary/10'
 			: ''}"
 		role="combobox"
-		aria-expanded={$dSO}
-		title={$localOmFile?.name}
+		aria-expanded={open}
+		title={label}
 	>
 		<div class="truncate">
-			{$localOmFile?.name ?? ($selectedDomain?.label || 'Select a domain...')}
+			{label ?? (selectedLabel || 'Select a domain...')}
 		</div>
 		<ChevronsUpDownIcon class="size-4 shrink-0 opacity-50" />
 	</Popover.Trigger>
@@ -42,22 +52,18 @@
 								<Command.Item
 									{value}
 									keywords={label ? [label] : undefined}
-									class="hover:bg-primary/25! cursor-pointer {$selectedDomain.value === value
+									class="hover:bg-primary/25! cursor-pointer {selected === value
 										? 'bg-primary/10!'
 										: ''}"
 									onSelect={() => {
-										// Same domain again: only a dropped file can be left that way
-										if ($localOmFile && value === $domain) leaveLocalOmFile();
-										else $domain = value;
-										dSO.set(false);
+										onSelect(value);
+										open = false;
 									}}
-									aria-selected={$selectedDomain.value === value}
+									aria-selected={selected === value}
 								>
 									<div class="flex w-full items-center justify-between">
 										{label}
-										<CheckIcon
-											class="size-4 {$selectedDomain.value !== value ? 'text-transparent' : ''}"
-										/>
+										<CheckIcon class="size-4 {selected !== value ? 'text-transparent' : ''}" />
 									</div>
 								</Command.Item>
 							{/if}

@@ -21,9 +21,13 @@
 <Sheet.Root bind:open={$sheet}>
 	<Sheet.Content
 		preventScroll={false}
-		class="z-100 bg-glass/80 backdrop-blur-sm max-h-screen w-96 border-none"
+		class="z-100 bg-glass/80 backdrop-blur-sm max-h-screen w-96 max-w-full border-none"
 	>
-		<div class="flex flex-col px-6 pt-12 pb-18 gap-2 min-h-full overflow-y-scroll">
+		<!-- overscroll-contain: at either end of the list a touch scroll would
+		     otherwise carry on into the page and drag the whole viewport along -->
+		<div
+			class="flex flex-col px-6 pt-12 pb-18 gap-2 min-h-full overflow-y-scroll overscroll-contain"
+		>
 			<UnitSettings />
 			<GridSettings />
 			<ArrowsSettings />
