@@ -57,6 +57,18 @@ describe('urlParamsToPreferences', () => {
 		expect(params.get('sources')).toBe('temperature_2m:rc5');
 	});
 
+	it('places the compare divider from the link, keeping its handle on screen', async () => {
+		await open('?compare=dwd_icon&compare_split=0.3');
+		const { compareSplit } = await import('#lib/stores/compare.js');
+		expect(get(compareSplit)).toBe(0.3);
+
+		await open('?compare=dwd_icon&compare_split=2');
+		expect(get((await import('#lib/stores/compare.js')).compareSplit)).toBe(0.95);
+
+		await open('?compare=dwd_icon&compare_split=left');
+		expect(get((await import('#lib/stores/compare.js')).compareSplit)).toBe(0.5);
+	});
+
 	it('leaves the defaults alone', async () => {
 		await open('?contours=true&interval=5');
 		const { defaultVectorOptions } = await import('#lib/stores/vector.js');
@@ -70,5 +82,25 @@ describe('updateUrl', () => {
 		const { updateUrl } = await import('#lib/url.js');
 		await updateUrl('grid', 'false');
 		expect(params.has('grid')).toBe(false);
+	});
+
+	it('carries the compare divider while comparing, except at the middle', async () => {
+		const { params } = await open('?compare=dwd_icon');
+		const { compareDomain, compareSplit } = await import('#lib/stores/compare.js');
+		const { updateCompareSplitUrl } = await import('#lib/url.js');
+
+		compareSplit.set(0.347);
+		await updateCompareSplitUrl();
+		expect(params.get('compare_split')).toBe('0.35');
+
+		compareSplit.set(0.5);
+		await updateCompareSplitUrl();
+		expect(params.has('compare_split')).toBe(false);
+
+		compareSplit.set(0.2);
+		await updateCompareSplitUrl();
+		compareDomain.set(null);
+		await updateCompareSplitUrl();
+		expect(params.has('compare_split')).toBe(false);
 	});
 });
