@@ -30,7 +30,7 @@ import { selectedDomain } from '#lib/stores/variables.js';
 import { defaultArrowStyle } from './chart-styles';
 import { textWhite } from './helpers';
 import { getActiveOmUrls } from './layers';
-import { showPopupCell } from './popup-cell';
+import { dropPopupCells, showPopupCell } from './popup-cell';
 import { terraDrawActive } from './stores/clipping';
 import { desktop, opacity, preferences } from './stores/preferences';
 
@@ -540,12 +540,11 @@ const updatePopupContent = async (coordinates: maplibregl.LngLat): Promise<void>
 
 	// Primary value, its grid cell and extra lines resolve concurrently. A
 	// composite is sampled from the sub-domains active at the map zoom, like
-	// its tiles. The cell outline is drawn on the main map only (popup-cell.ts),
-	// so a popup on the compare map asks for none.
+	// its tiles.
 	const zoom = map?.getZoom();
 	const [{ value, direction }, cell] = await Promise.all([
 		getValueFromLatLong(coordinates.lat, coordinates.lng, activeUrl, zoom),
-		get(preferences).popupGridCell && map === get(m)
+		get(preferences).popupGridCell
 			? getCellFromLatLong(coordinates.lat, coordinates.lng, activeUrl, zoom)
 			: undefined,
 		updateExtraSources(coordinates, primary.variable, seq)
@@ -585,7 +584,7 @@ const updatePopupContent = async (coordinates: maplibregl.LngLat): Promise<void>
 		const units = get(unitPreferences);
 		const displayValue = convertValue(value, colorScale.unit, units);
 		setArrow(direction, value);
-		showPopupCell(cell);
+		showPopupCell(cell, map);
 		valueSpan.innerText = displayValue.toFixed(1);
 		unitSpan.innerText = getDisplayUnit(colorScale.unit, units);
 		elevationSpan.innerText = hasElevation ? `${Math.round(elevation)}m` : '';
@@ -793,6 +792,7 @@ export const removePopup = (): void => {
  */
 export const removePopupHost = (map: maplibregl.Map): void => {
 	hosts.delete(map);
+	dropPopupCells(map);
 	if (popupMap !== map) return;
 	popupMap = undefined;
 	const lngLat = get(p)?.getLngLat();
