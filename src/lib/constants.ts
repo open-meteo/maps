@@ -1,5 +1,5 @@
 // Domain and variable defaults
-export const DEFAULT_DOMAIN = 'dwd_icon';
+export const DEFAULT_DOMAIN = 'ecmwf_ifs';
 export const DEFAULT_VARIABLE = 'temperature_2m';
 // What the compare button opens against: ECMWF's high-resolution model, or
 // its 0.25° one when that is already the main domain
@@ -24,7 +24,8 @@ export const DEFAULT_PREFERENCES = {
 	hillshade: false,
 	clipWater: false,
 	showScale: true,
-	showSeamlessBorders: true
+	showSeamlessBorders: true,
+	popupGridCell: false
 };
 
 // Layer names for map rendering

@@ -6,6 +6,7 @@ import {
 	LEVEL_UNIT_REGEX,
 	createClippingTester,
 	getCachedResolvedClipping,
+	getCellFromLatLong,
 	getColor,
 	getColorScale,
 	getConcreteDomainValue,
@@ -29,8 +30,9 @@ import { selectedDomain } from '#lib/stores/variables.js';
 import { defaultArrowStyle } from './chart-styles';
 import { textWhite } from './helpers';
 import { getActiveOmUrls } from './layers';
+import { showPopupCell } from './popup-cell';
 import { terraDrawActive } from './stores/clipping';
-import { desktop, opacity } from './stores/preferences';
+import { desktop, opacity, preferences } from './stores/preferences';
 
 let el: HTMLDivElement | undefined;
 let wrapperDiv: HTMLDivElement | undefined;
@@ -499,6 +501,12 @@ const updateExtraSources = async (
 // so a slow earlier lookup cannot overwrite a newer position's values.
 let popupUpdateSeq = 0;
 
+/** Fade out the cell outline and drop lookups in flight, which would draw it back. */
+const clearPopupCell = (): void => {
+	popupUpdateSeq++;
+	showPopupCell(undefined);
+};
+
 /** Update the popup content for the given coordinates without moving the marker. */
 const updatePopupContent = async (coordinates: maplibregl.LngLat): Promise<void> => {
 	if (!el || !contentDiv || !valueSpan || !unitSpan || !elevationSpan) return;
@@ -521,6 +529,7 @@ const updatePopupContent = async (coordinates: maplibregl.LngLat): Promise<void>
 		contentDiv.style.backgroundColor = '';
 		contentDiv.style.color = '';
 		setArrow(undefined, 0);
+		showPopupCell(undefined);
 		valueSpan.innerText = 'No layers';
 		unitSpan.innerText = '';
 		elevationSpan.innerText = hasElevation ? `${Math.round(elevation)}m` : '';
@@ -529,10 +538,16 @@ const updatePopupContent = async (coordinates: maplibregl.LngLat): Promise<void>
 		return;
 	}
 
-	// Primary value and extra lines resolve concurrently. A composite is
-	// sampled from the sub-domains active at the map zoom, like its tiles.
-	const [{ value, direction }] = await Promise.all([
-		getValueFromLatLong(coordinates.lat, coordinates.lng, activeUrl, map?.getZoom()),
+	// Primary value, its grid cell and extra lines resolve concurrently. A
+	// composite is sampled from the sub-domains active at the map zoom, like
+	// its tiles. The cell outline is drawn on the main map only (popup-cell.ts),
+	// so a popup on the compare map asks for none.
+	const zoom = map?.getZoom();
+	const [{ value, direction }, cell] = await Promise.all([
+		getValueFromLatLong(coordinates.lat, coordinates.lng, activeUrl, zoom),
+		get(preferences).popupGridCell && map === get(m)
+			? getCellFromLatLong(coordinates.lat, coordinates.lng, activeUrl, zoom)
+			: undefined,
 		updateExtraSources(coordinates, primary.variable, seq)
 	]);
 	if (seq !== popupUpdateSeq) return;
@@ -550,6 +565,7 @@ const updatePopupContent = async (coordinates: maplibregl.LngLat): Promise<void>
 				contentDiv.style.backgroundColor = '';
 				contentDiv.style.color = '';
 				setArrow(undefined, 0);
+				showPopupCell(undefined);
 				valueSpan.innerText = 'Outside clip';
 				unitSpan.innerText = '';
 				elevationSpan.innerText = hasElevation ? `${Math.round(elevation)}m` : '';
@@ -569,6 +585,7 @@ const updatePopupContent = async (coordinates: maplibregl.LngLat): Promise<void>
 		const units = get(unitPreferences);
 		const displayValue = convertValue(value, colorScale.unit, units);
 		setArrow(direction, value);
+		showPopupCell(cell);
 		valueSpan.innerText = displayValue.toFixed(1);
 		unitSpan.innerText = getDisplayUnit(colorScale.unit, units);
 		elevationSpan.innerText = hasElevation ? `${Math.round(elevation)}m` : '';
@@ -577,6 +594,7 @@ const updatePopupContent = async (coordinates: maplibregl.LngLat): Promise<void>
 		contentDiv.style.backgroundColor = '';
 		contentDiv.style.color = '';
 		setArrow(undefined, 0);
+		showPopupCell(undefined);
 
 		// A composite's extent is its base domain's.
 		const concreteDomainValue = getConcreteDomainValue(get(selectedDomain));
@@ -691,6 +709,14 @@ export const addPopup = (
 	urls: () => Map<string, string> = getActiveOmUrls
 ): void => {
 	if (!map) return;
+	// Escape, `p` and the settings switch close the popup through the popupMode
+	// subscriber in stores/map.ts, which knows nothing about the cell outline.
+	// Subscribed once, with the first host: the compare map comes and goes
+	if (!hosts.size) {
+		popupMode.subscribe((mode) => {
+			if (mode === null) clearPopupCell();
+		});
+	}
 	hosts.set(map, urls);
 
 	map.on('mousemove', updatePopup);
@@ -754,6 +780,7 @@ export const addPopup = (
 
 export const removePopup = (): void => {
 	for (const host of hosts.keys()) host.off('mousemove', updatePopup);
+	clearPopupCell();
 
 	const popup = get(p);
 	popup?.remove();
