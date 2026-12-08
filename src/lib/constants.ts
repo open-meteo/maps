@@ -1,5 +1,5 @@
 // Domain and variable defaults
-export const DEFAULT_DOMAIN = 'dwd_icon';
+export const DEFAULT_DOMAIN = 'ecmwf_ifs';
 export const DEFAULT_VARIABLE = 'temperature_2m';
 
 // Vector options defaults
@@ -60,7 +60,8 @@ export const DEFAULT_PREFERENCES = {
 	hillshade: false,
 	clipWater: false,
 	showScale: true,
-	showSeamlessBorders: true
+	showSeamlessBorders: true,
+	popupGridCell: false
 };
 
 // Layer names for map rendering
