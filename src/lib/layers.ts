@@ -96,11 +96,13 @@ export interface RenderState {
 /**
  * Build the render state for `sources`, or undefined while not ready. `urlFor`
  * resolves a source's om URL: the main map's path by default, the compare map
- * passes its own domain and time. Both maps draw with the active renderer.
+ * passes its own domain and time, and that `domain`, whose grid decides what
+ * the GPU can draw. Both maps draw with the active renderer.
  */
 export const buildRenderState = (
 	sources: ChartSource[] = get(chartSources),
-	urlFor: (source: ChartSource) => string | undefined = getOmUrlForSource
+	urlFor: (source: ChartSource) => string | undefined = getOmUrlForSource,
+	domain: Domain = get(selectedDomain)
 ): RenderState | undefined => {
 	const preferences = get(p);
 	const vectorOptions = get(vO);
@@ -131,7 +133,7 @@ export const buildRenderState = (
 		// cannot sample: its animated wind falls back to plain arrows too.
 		const sourceGrid = source.domain
 			? get(omProtocolSettings).domainOptions.find((d) => d.value === source.domain)?.grid
-			: get(selectedDomain).grid;
+			: domain.grid;
 		const sourceParticles = particlesSupported && sourceGrid?.type !== 'latband';
 
 		// Plain-style arrows render as instanced overlays of the GPU layer (they

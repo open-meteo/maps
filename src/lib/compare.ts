@@ -368,7 +368,8 @@ const warnMissingVariables = (domainValue: string, missing: string[]): void => {
 export const showCompareFrame = (): void => {
 	const domainValue = get(compareDomain);
 	const meta = get(compareMeta);
-	if (!frameManager || !gpuRasters || !domainValue || !meta) return;
+	const domain = domainOptions.find(({ value }) => value === domainValue);
+	if (!frameManager || !gpuRasters || !domainValue || !domain || !meta) return;
 
 	const validTimes = meta.valid_times.map((validTime) => new Date(validTime));
 	const nearest = findTimeStep(get(time), validTimes) ?? validTimes[0];
@@ -389,7 +390,11 @@ export const showCompareFrame = (): void => {
 		time: nearest,
 		validTimes: meta.valid_times
 	};
-	const renderState = buildRenderState(sources, (source) => getOmUrlForSource(source, path));
+	const renderState = buildRenderState(
+		sources,
+		(source) => getOmUrlForSource(source, path),
+		domain
+	);
 	if (renderState) {
 		shownRenderer = showRenderState(renderState, gpuRasters, frameManager, shownRenderer);
 	}
