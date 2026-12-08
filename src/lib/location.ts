@@ -14,13 +14,32 @@ export const LOCATION_ZOOM = 8.5;
 // like the located one, the two only differ in what put them on the map.
 let marker: maplibregl.Marker | undefined;
 
+const createMarker = (): maplibregl.Marker => {
+	const dot = document.createElement('div');
+	dot.className = 'maplibregl-user-location-dot';
+	return new maplibregl.Marker({ element: dot });
+};
+
 const placeMarker = (map: maplibregl.Map, { latitude, longitude }: SelectedLocation): void => {
-	if (!marker) {
-		const dot = document.createElement('div');
-		dot.className = 'maplibregl-user-location-dot';
-		marker = new maplibregl.Marker({ element: dot });
-	}
+	marker ??= createMarker();
 	marker.setLngLat([longitude, latitude]).addTo(map);
+};
+
+/**
+ * Mark the selected location on another map too, until the returned function
+ * is called. A marker is an element of one map: the compare map lies over the
+ * main one and hides its marker right of the divider.
+ */
+export const mirrorLocationMarker = (map: maplibregl.Map): (() => void) => {
+	const copy = createMarker();
+	const unsubscribe = selectedLocation.subscribe((location) => {
+		if (location) copy.setLngLat([location.longitude, location.latitude]).addTo(map);
+		else copy.remove();
+	});
+	return () => {
+		unsubscribe();
+		copy.remove();
+	};
 };
 
 /**
