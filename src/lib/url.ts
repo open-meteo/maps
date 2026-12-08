@@ -7,6 +7,7 @@ import {
 	VALID_ARROW_STYLES,
 	defaultOmProtocolSettings,
 	deltaTimeHoursAt,
+	domainOptions,
 	variableUsesDeltaTime
 } from '@openmeteo/weather-map-layer';
 import { mode } from 'mode-watcher';
@@ -21,6 +22,12 @@ import {
 	setPlainVariable,
 	setSources
 } from '#lib/stores/chart.js';
+import {
+	DEFAULT_COMPARE_SPLIT,
+	clampCompareSplit,
+	compareDomain,
+	compareSplit
+} from '#lib/stores/compare.js';
 import { type SelectedLocation, parseCoordinates, selectedLocation } from '#lib/stores/location.js';
 import { map as m } from '#lib/stores/map.js';
 import {
@@ -92,6 +99,17 @@ export const updateUrl = async (
 	goto(fullUrl, { shallow: true, replace: true });
 };
 
+/**
+ * Write the compare divider's position to the `compare_split` param, to two
+ * decimals. Left out at the middle, and while compare mode is off.
+ */
+export const updateCompareSplitUrl = (): Promise<void> =>
+	updateUrl(
+		'compare_split',
+		get(compareDomain) ? String(Math.round(get(compareSplit) * 100) / 100) : undefined,
+		String(DEFAULT_COMPARE_SPLIT)
+	);
+
 /** A malformed time in a link is ignored instead of failing the whole startup. */
 const parseUrlTime = (raw: string | null): Date | undefined => {
 	if (raw?.length !== 15) return undefined;
@@ -149,6 +167,21 @@ export const urlParamsToPreferences = () => {
 			url.searchParams.set('domain', get(d));
 		}
 	}
+
+	const compare = params.get('compare');
+	const storedCompare = get(compareDomain);
+	if (compare) {
+		if (domainOptions.some(({ value }) => value === compare)) {
+			compareDomain.set(compare);
+		} else {
+			toast('Unknown compare domain: ' + compare);
+		}
+	} else if (storedCompare) {
+		url.searchParams.set('compare', storedCompare);
+	}
+
+	const split = parseFloat(params.get('compare_split') ?? '');
+	if (!Number.isNaN(split)) compareSplit.set(clampCompareSplit(split));
 
 	// Only stored here: the map does not exist yet, it opens on the location
 	// (createMap) and marks it once loaded (addLocationMarker)
@@ -248,23 +281,40 @@ let cachedColorRef: unknown;
 let cachedColorHash = '';
 let cachedColorIsDefault = true;
 
+/** The file a chart source is read from: a domain, one of its runs and a valid time of that run. */
+export interface OmPath {
+	domain: string;
+	modelRun: Date;
+	time: Date;
+	/** The run's valid times, for the time step of rate variables. */
+	validTimes?: string[];
+}
+
+/** The main map's path, undefined until its run is known. */
+const currentOmPath = (): OmPath | undefined => {
+	const modelRun = get(mR);
+	if (!modelRun) return undefined;
+	return { domain: get(d), modelRun, time: get(time), validTimes: get(metaJson)?.valid_times };
+};
+
 /**
  * Build the om:// source URL (without protocol prefix) for one chart source.
  * The path part (domain/model run/time) and the global render params are
- * shared by all sources; variable and vector flags are per source.
+ * shared by all sources; variable and vector flags are per source. The path
+ * is the main map's unless given (the compare map reads another domain).
  */
-export const getOmUrlForSource = (source: ChartSource): string | undefined => {
-	const domain = get(d);
-	const modelRun = get(mR);
-	if (!modelRun) return undefined;
-	const selectedTime = get(time);
+export const getOmUrlForSource = (
+	source: ChartSource,
+	path: OmPath | undefined = currentOmPath()
+): string | undefined => {
+	if (!path) return undefined;
 
-	let result = dataFileUrl(domain, modelRun, selectedTime);
-	result += `${dataFileQuery(domain)}variable=${source.variable}`;
+	let result = dataFileUrl(path.domain, path.modelRun, path.time);
+	result += `${dataFileQuery(path.domain)}variable=${source.variable}`;
 	// A rate is the stored sum over the file's time step: the layer's rule
 	// needs the step length, which only the run's valid times give
 	if (variableUsesDeltaTime(source.variable)) {
-		const step = deltaTimeHoursAt(selectedTime, get(metaJson)?.valid_times);
+		const step = deltaTimeHoursAt(path.time, path.validTimes);
 		if (step) result += `&delta_time_hours=${step}`;
 	}
 
