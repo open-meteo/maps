@@ -49,3 +49,20 @@ describe('availableVariables', () => {
 		expect(available.filter((v) => v === 'snowfall')).toHaveLength(1);
 	});
 });
+
+describe('domain', () => {
+	it('falls back to the default when the stored domain is unknown to this build', async () => {
+		vi.stubGlobal('window', { addEventListener: vi.fn(), removeEventListener: vi.fn() });
+		vi.stubGlobal('document', {});
+		vi.stubGlobal('localStorage', {
+			getItem: (key: string) => (key === 'domain' ? '"removed_domain"' : null),
+			setItem: vi.fn()
+		});
+		vi.resetModules();
+		const { defaultDomain, domain, selectedDomain } = await import('#lib/stores/variables.js');
+		const values = [get(domain), get(selectedDomain).value];
+		vi.unstubAllGlobals();
+
+		expect(values).toEqual([defaultDomain, defaultDomain]);
+	});
+});
