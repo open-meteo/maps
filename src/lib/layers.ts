@@ -48,7 +48,7 @@ import {
 	PARTICLE_BASE_WIDTH_PX,
 	PARTICLE_REF_AREA
 } from '#lib/constants.js';
-import { CommitBarrier, type FrameChannel, FrameManager } from '#lib/frame-manager.js';
+import { type FrameChannel, FrameManager } from '#lib/frame-manager.js';
 import { GpuRasterManager, type GpuRasterSlotSpec } from '#lib/gpu-raster-manager.js';
 import { rasterChannel, vectorChannel } from '#lib/om-layer-defs.js';
 import { isPrefetched } from '#lib/prefetch.js';
@@ -72,11 +72,11 @@ let gpuRasters: GpuRasterManager | undefined;
 /** Renderer of the last shown render state: a change cross-dissolves the paths. */
 let shownRenderer: 'gpu' | 'cpu' | undefined;
 /**
- * The compare map's frames commit through this barrier. The main map is not
- * in it: its frames commit with the GPU rasters instead (see changeOMfileURL).
+ * The compare map's render paths while it exists (see compare.ts): they
+ * follow the main map's blend clock and its live clipping restyle.
  */
-export const commitBarrier = new CommitBarrier();
-
+let compareRasters: GpuRasterManager | undefined;
+let compareFrames: FrameManager | undefined;
 // Combined loading indicator: GPU raster loads and vector tile frames finish
 // independently; the spinner shows while either is pending.
 let vectorLoading = false;
@@ -88,7 +88,7 @@ const getRasterOpacity = (): number => {
 	return mode.current === 'dark' ? Math.max(0, (opacityValue * 100 - 10) / 100) : opacityValue;
 };
 
-interface RenderState {
+export interface RenderState {
 	rasters: GpuRasterSlotSpec[];
 	vectors: FrameChannel[];
 }
@@ -96,12 +96,11 @@ interface RenderState {
 /**
  * Build the render state for `sources`, or undefined while not ready. `urlFor`
  * resolves a source's om URL: the main map's path by default, the compare map
- * passes its own domain and time. `renderer` is the main map's unless given.
+ * passes its own domain and time. Both maps draw with the active renderer.
  */
-const buildRenderState = (
+export const buildRenderState = (
 	sources: ChartSource[] = get(chartSources),
-	urlFor: (source: ChartSource) => string | undefined = getOmUrlForSource,
-	renderer: 'gpu' | 'cpu' = get(activeRenderer)
+	urlFor: (source: ChartSource) => string | undefined = getOmUrlForSource
 ): RenderState | undefined => {
 	const preferences = get(p);
 	const vectorOptions = get(vO);
@@ -112,7 +111,7 @@ const buildRenderState = (
 	const gpuRender = get(gpuRenderOptions);
 	// CPU rendering: every channel goes through the tile pipeline; no GPU slot
 	// is created at all.
-	const cpu = renderer === 'cpu';
+	const cpu = get(activeRenderer) === 'cpu';
 	// Without float render targets the particle pass cannot draw: the animated
 	// wind style falls back to plain GPU arrows and the rain streaks stay off.
 	const particlesSupported = detectGpuSupport().particles;
@@ -244,16 +243,6 @@ const buildRenderState = (
 	}
 	return { rasters, vectors };
 };
-
-/**
- * The tile channels of `sources` for another map. The compare map draws
- * through the tile pipeline, whichever renderer the main map uses: the GPU
- * layers belong to the main map alone.
- */
-export const buildChannels = (
-	sources: ChartSource[],
-	urlFor: (source: ChartSource) => string | undefined
-): FrameChannel[] | undefined => buildRenderState(sources, urlFor, 'cpu')?.vectors;
 
 /**
  * The GPU arrow pass, based on the CPU icon renderer's lattice but calmer:
@@ -480,16 +469,7 @@ export const addOmFileLayers = (): void => {
 		onShown: () => refreshPopup(),
 		onError: () =>
 			toast.error('Could not load the weather data for this view.', { id: 'om-data-error' }),
-		// A GPU layer that cannot draw here would leave the map blank: the
-		// session moves to the CPU tile path (the renderer switch's dissolve).
-		onFatalError: () => {
-			if (get(gpuFailed)) return;
-			gpuFailed.set(true);
-			toast.warning('GPU rendering failed on this device, switched to CPU rendering.', {
-				id: 'gpu-failed'
-			});
-			changeOMfileURL();
-		}
+		onFatalError: onGpuFatalError
 	});
 	applyFadeMs();
 	changeOMfileURL();
@@ -499,6 +479,20 @@ export const addOmFileLayers = (): void => {
 	seamlessBorders = new SeamlessBorderOverlay(map);
 	changeOMfileURL();
 	updateSeamlessBorderLayer();
+};
+
+/**
+ * A GPU layer that cannot draw here would leave its map blank: the session
+ * moves to the CPU tile path (the renderer switch's dissolve), on both maps
+ * while comparing.
+ */
+export const onGpuFatalError = (): void => {
+	if (get(gpuFailed)) return;
+	gpuFailed.set(true);
+	toast.warning('GPU rendering failed on this device, switched to CPU rendering.', {
+		id: 'gpu-failed'
+	});
+	changeOMfileURL();
 };
 
 /**
@@ -534,21 +528,35 @@ export const changeOMfileURL = (): void => {
 	const renderState = buildRenderState();
 	if (!renderState) return;
 
+	shownRenderer = showRenderState(renderState, gpuRasters, frameManager, shownRenderer);
+	updateSeamlessBorderLayer();
+};
+
+/**
+ * Show `renderState` on one map's two render paths, the main map's or the
+ * compare map's. `shown` is the renderer of the state last shown there;
+ * returns the one this state was built for.
+ */
+export const showRenderState = (
+	renderState: RenderState,
+	rasters: GpuRasterManager,
+	frames: FrameManager,
+	shown: 'gpu' | 'cpu' | undefined
+): 'gpu' | 'cpu' => {
 	// Both managers load independently but commit through one barrier, so every
 	// layer of the new render state starts animating in the same frame.
 	// The GPU layers parse URLs against the settings object, which the store
 	// replaces on changes (clipping, colour scales) — hand them the live one.
-	gpuRasters.updateSettings(get(omProtocolSettings));
+	rasters.updateSettings(get(omProtocolSettings));
 	const barrier = createCommitBarrier(2);
 	// A GPU/CPU switch moves the rasters between the two paths: the GPU side
 	// fades in or out at the barrier's commit, opposite the tile frame's own
 	// cross-fade, like a variable switch within one path.
 	const currentRenderer = get(activeRenderer);
-	const crossfade = shownRenderer !== undefined && shownRenderer !== currentRenderer;
-	shownRenderer = currentRenderer;
-	const transition = gpuRasters.show(renderState.rasters, barrier, { crossfade });
-	frameManager.show(renderState.vectors, barrier, transition);
-	updateSeamlessBorderLayer();
+	const crossfade = shown !== undefined && shown !== currentRenderer;
+	const transition = rasters.show(renderState.rasters, barrier, { crossfade });
+	frames.show(renderState.vectors, barrier, transition);
+	return currentRenderer;
 };
 
 /** Preview masks rasterise/upload at quarter cost; the finish reload rebuilds at full quality. */
@@ -562,6 +570,7 @@ const PREVIEW_MASK_MAX_PX = 1024;
  */
 export const previewClippingOptions = (options: ClippingOptions): void => {
 	gpuRasters?.setClipping(options, PREVIEW_MASK_MAX_PX);
+	compareRasters?.setClipping(options, PREVIEW_MASK_MAX_PX);
 };
 
 /** VRAM used/budgeted by the GPU weather layers (for the settings pane). */
@@ -587,6 +596,18 @@ const applyFadeMs = (): void => {
 	// over the same duration the GPU rasters morph, whether scrubbing,
 	// animating or snapping.
 	frameManager?.setDissolveMs(fadeMs);
+	compareRasters?.setFadeMs(fadeMs);
+	compareFrames?.setDissolveMs(fadeMs);
+};
+
+/** Hand over the compare map's render paths, or none once they are gone. */
+export const followCompareRenderPaths = (
+	rasters?: GpuRasterManager,
+	frames?: FrameManager
+): void => {
+	compareRasters = rasters;
+	compareFrames = frames;
+	applyFadeMs();
 };
 gpuRenderOptions.subscribe(() => applyFadeMs());
 
@@ -606,16 +627,7 @@ export const getTimestepResidency = (times: Date[]): ('none' | 'ram' | 'vram')[]
 	);
 };
 
-export const getActiveOmUrls = (): Map<string, string> => {
-	// GPU raster slots are keyed by the source key directly
-	const urls = gpuRasters?.getActiveUrls() ?? new Map<string, string>();
-	for (const channel of frameManager?.getActiveChannels() ?? []) {
-		// Channel keys are `${sourceKey}:kind:...`; source keys contain no colon
-		const key = channel.key.slice(0, channel.key.indexOf(':'));
-		if (!urls.has(key)) urls.set(key, channel.url);
-	}
-	return urls;
-};
+export const getActiveOmUrls = (): Map<string, string> => activeOmUrlsOf(frameManager, gpuRasters);
 
 // =============================================================================
 // Seamless domain border overlay
@@ -814,11 +826,15 @@ export const updateSeamlessBorderLayer = (): void => {
 };
 
 /**
- * om:// source URL per source key (`variable` or `variable@domain`) of the
- * frame `manager` shows, in chart source order (used by the popup).
+ * om:// source URL per source key (`variable` or `variable@domain`) of what
+ * one map shows on its two render paths (used by the popup).
  */
-export const activeOmUrlsOf = (manager: FrameManager | undefined): Map<string, string> => {
-	const urls = new Map<string, string>();
+export const activeOmUrlsOf = (
+	manager: FrameManager | undefined,
+	rasters: GpuRasterManager | undefined
+): Map<string, string> => {
+	// GPU raster slots are keyed by the source key directly
+	const urls = rasters?.getActiveUrls() ?? new Map<string, string>();
 	for (const channel of manager?.getActiveChannels() ?? []) {
 		// Channel keys are `${sourceKey}:kind:...`; source keys contain no colon
 		const key = channel.key.slice(0, channel.key.indexOf(':'));
