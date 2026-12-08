@@ -21,3 +21,41 @@ export const findTimeStep = (
 		return currentDelta < closestDelta ? current : closest;
 	});
 };
+
+/** A local calendar day of the timeline with the ticks drawn in it. */
+export interface TimelineDay {
+	/** Local midnight the day starts at. */
+	start: SvelteDate;
+	ticks: SvelteDate[];
+}
+
+/**
+ * The local days the time steps fall on, each with a tick every `stepMs`.
+ *
+ * Ticks lie on the grid of the data, not on the local clock: in a time zone
+ * half an hour off UTC the hourly steps of a model fall on the half hours, and
+ * ticks on the full hours would never meet a step. A day runs from one local
+ * midnight to the next, so it holds an hour less or more when the clocks
+ * change, instead of doubling or dropping a tick.
+ */
+export const timelineDays = (timeSteps: Date[] | undefined, stepMs: number): TimelineDay[] => {
+	if (!timeSteps?.length) return [];
+	const anchor = timeSteps[0].getTime();
+	const days: TimelineDay[] = [];
+	for (const timeStep of timeSteps) {
+		const start = new SvelteDate(timeStep);
+		start.setHours(0, 0, 0, 0);
+		if (days.some((day) => day.start.getTime() === start.getTime())) continue;
+
+		const end = new Date(start);
+		end.setDate(end.getDate() + 1);
+		// First instant of the day that is a whole number of steps from the data
+		const offset = (((anchor - start.getTime()) % stepMs) + stepMs) % stepMs;
+		const ticks: SvelteDate[] = [];
+		for (let time = start.getTime() + offset; time < end.getTime(); time += stepMs) {
+			ticks.push(new SvelteDate(time));
+		}
+		days.push({ start, ticks });
+	}
+	return days;
+};
