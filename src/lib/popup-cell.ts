@@ -10,7 +10,7 @@ import { map as m } from '#lib/stores/map.js';
 
 import { BEFORE_LAYER_VECTOR } from '#lib/constants.js';
 
-import type * as maplibregl from 'maplibre-gl';
+import type * as mapboxgl from 'mapbox-gl';
 
 type Ring = Array<[number, number]>;
 
@@ -41,7 +41,7 @@ const sameRing = (a: Ring, b: Ring): boolean =>
  * after a basemap or theme switch rebuilt the style. False while a new style
  * is still loading and cannot take sources yet.
  */
-const ensureLayers = (map: maplibregl.Map): boolean => {
+const ensureLayers = (map: mapboxgl.Map): boolean => {
 	if (map.getSource(SOURCE_ID)) return true;
 	try {
 		map.addSource(SOURCE_ID, {
@@ -88,7 +88,7 @@ const stepCells = (): void => {
 	}
 	cells = cells.filter((cell) => cell.opacity > 0);
 
-	(map.getSource(SOURCE_ID) as maplibregl.GeoJSONSource).setData({
+	(map.getSource(SOURCE_ID) as mapboxgl.GeoJSONSource).setData({
 		type: 'FeatureCollection',
 		features: cells.map((cell) => ({
 			type: 'Feature',
