@@ -9,6 +9,8 @@
 	import { desktop } from '#lib/stores/preferences.js';
 	import { metaJson } from '#lib/stores/time.js';
 	import {
+		domainSelectionOpen as dSO,
+		domain,
 		levelGroupSelected,
 		variableSelectionExtended as vSE,
 		variableSelectionOpen as vSO,
@@ -95,7 +97,7 @@
 		<div
 			class="bg-glass/75 dark:bg-glass/75 shrink-0 overflow-hidden rounded shadow-md backdrop-blur-sm"
 		>
-			<DomainSelect />
+			<DomainSelect selected={$domain} onSelect={(value) => ($domain = value)} bind:open={$dSO} />
 		</div>
 
 		<div
