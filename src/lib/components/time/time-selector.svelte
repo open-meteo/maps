@@ -36,11 +36,9 @@
 		formatUTCDateTime,
 		formatUTCOffset,
 		formatUTCTime,
-		isValidTimeStep,
-		startOfLocalDay,
-		withLocalTime
+		startOfLocalDay
 	} from '#lib/time-format.js';
-	import { findTimeStep } from '#lib/time-utils.js';
+	import { findTimeStep, timelineDays } from '#lib/time-utils.js';
 	import { updateUrl } from '#lib/url.js';
 
 	// Disables time selection when loading new OM files
@@ -92,7 +90,6 @@
 		if (timeSteps && currentIndex - 1 >= 0) {
 			date = timeSteps[currentIndex - 1];
 			onDateChange(date);
-			isScrolling = true;
 			centerDateButton(date);
 		} else {
 			// jump to next model run if available
@@ -129,7 +126,6 @@
 		if (timeSteps && currentIndex + 1 <= timeSteps.length - 1) {
 			date = timeSteps[currentIndex + 1];
 			onDateChange(date);
-			isScrolling = true;
 			centerDateButton(date);
 		} else {
 			if (timeSteps && currentIndex + 1 > timeSteps.length - 1) {
@@ -179,7 +175,6 @@
 		const timeStep = findTimeStep(date, timeSteps);
 		if (timeStep) date = new SvelteDate(timeStep);
 		onDateChange(date);
-		isScrolling = true;
 		centerDateButton(date);
 	};
 
@@ -190,7 +185,6 @@
 		if (timeStep && timeStep.getTime() !== $time.getTime()) {
 			date = new SvelteDate(timeStep);
 			onDateChange(date);
-			isScrolling = true;
 			centerDateButton(date);
 		} else {
 			if ($modelRun && $modelRun.getTime() < latestReferenceTime.getTime()) {
@@ -303,7 +297,8 @@
 		}
 
 		$time = new SvelteDate(date);
-		currentDate = date;
+		// A copy: the date handed in can be one of the timeline's own ticks
+		currentDate = new SvelteDate(date);
 		updateUrl('time', formatISOWithoutTimezone($time));
 		await checkClosestModelRun();
 		changeOMfileURL();
@@ -343,10 +338,7 @@
 		}
 
 		await tick();
-		if (dayContainer) {
-			dayContainerScrollLeft = dayContainer.scrollLeft;
-			dayContainerScrollWidth = dayContainer.scrollWidth;
-		}
+		measureTimeline();
 	};
 
 	const jumpToCurrentTime = () => {
@@ -361,7 +353,6 @@
 			if (timeStep) date = new SvelteDate(timeStep);
 		}
 		onDateChange(date);
-		isScrolling = true;
 		centerDateButton(date);
 	};
 
@@ -427,8 +418,12 @@
 		return metaLastTime.getTime() - metaSecondToLastTime.getTime();
 	});
 
+	// A run on a quarter-hourly grid gets a tick per quarter, on days twice as wide
+	const quarterHourly = $derived(metaFirstResolutionHours === 0.25);
+	const ticksPerDay = $derived(quarterHourly ? 96 : 24);
 	// Calculates the pixel width of each day in the calendar based on time interval
-	let dayWidth = $derived(metaFirstResolutionHours === 0.25 ? 340 : 170);
+	let dayWidth = $derived(quarterHourly ? 340 : 170);
+	const tickMs = $derived(MILLISECONDS_PER_DAY / ticksPerDay);
 
 	const timeSteps = $derived(
 		$metaJson?.valid_times.map((validTime: string) => new SvelteDate(validTime))
@@ -440,48 +435,33 @@
 
 	const unsubscribeMetaJson = metaJson.subscribe(async () => {
 		await tick();
-		if (dayContainer) {
-			dayContainerScrollLeft = dayContainer.scrollLeft;
-			dayContainerScrollWidth = dayContainer.scrollWidth;
-		}
+		measureTimeline();
 		centerDateButton($time, false);
 	});
 
-	// unique days from available time steps
-	const daySteps = $derived.by(() => {
-		const days = [];
-		const dates: string[] = [];
-		if (timeSteps) {
-			for (const timeStep of timeSteps) {
-				let monthIndex = timeStep.getMonth();
-				let date = timeStep.getDate();
-				if (dates.includes(`${monthIndex}-${date}`)) {
-					continue;
-				} else {
-					dates.push(`${monthIndex}-${date}`);
-					days.push(startOfLocalDay(timeStep));
-				}
-			}
-		}
-		return days;
-	});
+	// The local days of the run, each with the ticks drawn in it (see timelineDays)
+	const days = $derived(timelineDays(timeSteps, tickMs));
 
-	// generates all possible time steps for the current day
-	const timeStepsComplete = $derived.by(() => {
-		const timeStepsComplete = [];
-		for (let day of daySteps) {
-			for (let i = 0; i <= 23; i++) {
-				if (metaFirstResolutionHours === 0.25) {
-					for (let j = 0; j < 60; j += 15) {
-						timeStepsComplete.push(withLocalTime(day, i, j));
-					}
-				} else {
-					timeStepsComplete.push(withLocalTime(day, i));
-				}
-			}
+	// Every tick of the timeline, in the order they are drawn
+	const timeStepsComplete = $derived(days.flatMap((day) => day.ticks));
+
+	// The times the run has data for
+	const validTimes = $derived(new Set(timeSteps?.map((timeStep) => timeStep.getTime())));
+
+	const today = $derived(startOfLocalDay($now).getTime());
+
+	// Longer ticks on the hours a scale is read by. By the clock, not by counting
+	// ticks: a day has 23 or 25 hours when the clocks change.
+	const tickHeight = (tick: Date, first: boolean): string => {
+		const hour = tick.getHours();
+		if (quarterHourly) {
+			if (tick.getMinutes() !== 0) return 'h-1.25';
+			return hour % 4 === 0 && !first ? 'h-3.25' : 'h-2.5';
 		}
-		return timeStepsComplete;
-	});
+		if (hour === 0 && !first) return 'h-4 md:h-6';
+		if (hour % 12 === 0 && !first) return 'h-3 md:h-3.25';
+		return hour % 3 === 0 ? 'h-2 md:h-2.5' : 'h-1.25';
+	};
 
 	// state variables for mouse interaction and scrolling behavior
 	let isDown = $state(false);
@@ -489,60 +469,76 @@
 	let startY = $state(0);
 	let scrollLeft = $state(0);
 	let scrollTop = $state(0);
-	let isScrolling = $state(false);
+	// True while a scroll this component started is running: the positions it
+	// passes through are not the visitor's choice
+	let programmaticScroll = false;
+
+	// Scroll the timeline to `left`. Only a scroll that moves is announced: one
+	// that would not move fires no scroll (end) event to end the announcement.
+	const scrollDays = (left: number, smooth: boolean) => {
+		if (!dayContainer) return;
+		const max = dayContainer.scrollWidth - dayContainer.clientWidth;
+		const target = Math.min(Math.max(left, 0), max);
+		if (Math.abs(target - dayContainer.scrollLeft) < 1) return;
+		programmaticScroll = true;
+		dayContainer.scrollTo({ left: target, behavior: smooth ? 'smooth' : 'instant' });
+	};
 
 	const centerDateButton = (date: Date, smooth = true) => {
-		if (dayContainer) {
-			const index = timeStepsComplete.findIndex((tSC) => tSC.getTime() === date.getTime());
-			if (index !== -1) {
-				if (desktop.current) {
-					if (dayContainerScrollWidth > hoursHoverContainerWidth) {
-						if (currentPercentage > 0.66) {
-							isScrolling = true;
-							const left = -(0.66 - currentTotalPercentage) * hoursHoverContainerWidth;
-							dayContainer.scrollTo({
-								left: left,
-								behavior: smooth ? 'smooth' : 'instant'
-							});
-						}
-						if (currentPercentage < 0.33) {
-							isScrolling = true;
-							const left = -(0.33 - currentTotalPercentage) * hoursHoverContainerWidth;
-							dayContainer.scrollTo({
-								left: left,
-								behavior: smooth ? 'smooth' : 'instant'
-							});
-						}
-					}
-				} else {
-					const hourWidth = metaFirstResolutionHours === 0.25 ? dayWidth / 96 : dayWidth / 24;
-					const left = hourWidth * index;
-					dayContainer.scrollTo({ left: left, behavior: smooth ? 'smooth' : 'instant' });
+		if (!dayContainer) return;
+		const index = timeStepsComplete.findIndex((tSC) => tSC.getTime() === date.getTime());
+		if (index === -1) return;
+		if (desktop.current) {
+			if (timelineWidth > hoursHoverContainerWidth) {
+				if (currentPercentage > 0.66) {
+					scrollDays(-(0.66 - currentTotalPercentage) * hoursHoverContainerWidth, smooth);
+				}
+				if (currentPercentage < 0.33) {
+					scrollDays(-(0.33 - currentTotalPercentage) * hoursHoverContainerWidth, smooth);
 				}
 			}
+		} else {
+			// The side padding puts the start of the timeline under the centre line
+			scrollDays((index / timeStepsComplete.length) * timelineWidth, smooth);
 		}
 	};
 
-	let hoverX = $state(0);
-	let viewWidth = $state(0);
+	// Where the pointer is over the bar, in px from its left edge; undefined
+	// while it is elsewhere
+	let hoverX: number | undefined = $state();
 
 	let dayContainer: HTMLElement | undefined = $state();
 	let dayContainerScrollLeft: number = $state(0);
-	let dayContainerScrollWidth: number = $state(0);
+	// Width of the days as drawn, without the side padding of the mobile layout
+	let timelineWidth: number = $state(0);
 
 	let hoursHoverContainer: HTMLElement | undefined = $state();
 	let hoursHoverContainerWidth: number = $state(0);
 
-	let percentageVisible = $derived(hoursHoverContainerWidth / dayContainerScrollWidth);
+	let percentageVisible = $derived(hoursHoverContainerWidth / timelineWidth);
+
+	// Read the scroll position and the drawn width of the days. From the days'
+	// own boxes: whether scrollWidth counts the end padding differs by browser.
+	const measureTimeline = () => {
+		if (!dayContainer) return;
+		dayContainerScrollLeft = dayContainer.scrollLeft;
+		const first = dayContainer.firstElementChild;
+		const last = dayContainer.lastElementChild;
+		timelineWidth =
+			first && last ? last.getBoundingClientRect().right - first.getBoundingClientRect().left : 0;
+	};
+
+	// The tick drawn `x` px from the start of the timeline. Ticks sit on the left
+	// edge of their slot, so the nearest one; past either end, the outermost.
+	const timeStepAt = (x: number): SvelteDate | undefined => {
+		const count = timeStepsComplete.length;
+		if (!count || !timelineWidth) return undefined;
+		const index = Math.round((count * x) / timelineWidth);
+		return timeStepsComplete[Math.min(Math.max(index, 0), count - 1)];
+	};
 
 	let hoveredHour = $derived(
-		timeStepsComplete
-			? timeStepsComplete[
-					Math.round(
-						(timeStepsComplete.length * (hoverX + dayContainerScrollLeft)) / dayContainerScrollWidth
-					)
-				]
-			: metaFirstTime
+		hoverX === undefined ? undefined : timeStepAt(hoverX + dayContainerScrollLeft)
 	);
 
 	let currentTimeStep = $derived(
@@ -565,9 +561,10 @@
 
 	let currentPercentage = $derived(currentPosition / hoursHoverContainerWidth);
 
-	const timeValid = (date: Date) => isValidTimeStep(date, timeSteps);
+	const timeValid = (date: Date | undefined) => !!date && validTimes.has(date.getTime());
 
 	let resizeTimeout: ReturnType<typeof setTimeout> | undefined;
+	let scrollEndTimeout: ReturnType<typeof setTimeout> | undefined;
 	const horizontalScrollSpeed = 1;
 
 	// Collects DOM listeners + the observer so they can be torn down on destroy.
@@ -575,24 +572,28 @@
 	const signal = listenerController.signal;
 	let resizeObserver: ResizeObserver | undefined;
 
-	const isSafari = /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
 	onMount(() => {
 		if (hoursHoverContainer) {
-			hoursHoverContainer.addEventListener(
+			const hoverContainer = hoursHoverContainer;
+			// From the pointer and the bar's own box: the same in every browser,
+			// under the transform that centres the bar, and whichever child of the
+			// bar the pointer happens to be over
+			const pointerX = (e: MouseEvent): number =>
+				e.clientX - hoverContainer.getBoundingClientRect().left;
+
+			hoverContainer.addEventListener(
 				'mousemove',
 				(e) => {
 					hoverInside = true;
-					if (hoursHoverContainerWidth) {
-						hoverX = e.layerX + (isSafari ? hoursHoverContainerWidth / 2 : 0);
-						if (isScrubbing) {
-							scrubDidMove = true;
-							throttledScrub();
-						}
+					hoverX = pointerX(e);
+					if (isScrubbing) {
+						scrubDidMove = true;
+						throttledScrub();
 					}
 				},
 				{ signal }
 			);
-			hoursHoverContainer.addEventListener(
+			hoverContainer.addEventListener(
 				'mousedown',
 				(e) => {
 					if (!desktop.current || disabled) return;
@@ -605,56 +606,41 @@
 				{ signal }
 			);
 			window.addEventListener('mouseup', endScrub, { signal });
-			hoursHoverContainer.addEventListener(
-				'mouseout',
+			// mouseleave, not mouseout: that one also fires on the way onto a child
+			hoverContainer.addEventListener(
+				'mouseleave',
 				() => {
 					hoverInside = false;
 					// A drag that leaves the timeline keeps its last position, so the
 					// release settles where the pointer was, not at the strip's edge
-					if (!isScrubbing) hoverX = 0;
+					if (!isScrubbing) hoverX = undefined;
 				},
 				{ signal }
 			);
-			hoursHoverContainer.addEventListener(
+			hoverContainer.addEventListener(
 				'click',
-				() => {
+				(e) => {
 					// A drag-scrub already settled on mouseup; this click is its tail end
 					if (scrubDidMove) {
 						scrubDidMove = false;
 						return;
 					}
-					if (desktop.current) {
-						let validTime = false;
-						let timeStep =
-							timeStepsComplete[
-								Math.round(
-									(timeStepsComplete.length * (hoverX + dayContainerScrollLeft)) /
-										dayContainerScrollWidth
-								)
-							];
+					if (!desktop.current) return;
+					// From the click itself: a tap comes without a mousemove before it
+					let timeStep = timeStepAt(pointerX(e) + dayContainerScrollLeft);
+					if (!timeStep) return;
 
-						if (timeStep && timeSteps)
-							for (let tS of timeSteps) {
-								if (tS.getTime() === timeStep.getTime()) {
-									validTime = true;
-								}
-							}
-
-						if (
-							timeStep &&
-							!validTime &&
-							timeStep.getTime() > metaFirstTime.getTime() &&
-							timeStep.getTime() < metaLastTime.getTime()
-						) {
-							const foundTimeStep = findTimeStep(timeStep, timeSteps);
-							if (foundTimeStep) timeStep = new SvelteDate(foundTimeStep);
-						}
-						if (timeStep) {
-							currentDate = timeStep;
-							onDateChange(timeStep);
-							centerDateButton(timeStep);
-						}
+					if (
+						!timeValid(timeStep) &&
+						timeStep.getTime() > metaFirstTime.getTime() &&
+						timeStep.getTime() < metaLastTime.getTime()
+					) {
+						const foundTimeStep = findTimeStep(timeStep, timeSteps);
+						if (foundTimeStep) timeStep = new SvelteDate(foundTimeStep);
 					}
+					currentDate = new SvelteDate(timeStep);
+					onDateChange(timeStep);
+					centerDateButton(timeStep);
 				},
 				{ signal }
 			);
@@ -663,50 +649,28 @@
 		window.addEventListener(
 			'resize',
 			() => {
-				viewWidth = window.innerWidth;
-				if (dayContainer) {
-					dayContainerScrollLeft = dayContainer.scrollLeft;
-					dayContainerScrollWidth = dayContainer.scrollWidth;
-				}
+				measureTimeline();
 
 				clearTimeout(resizeTimeout);
 				resizeTimeout = setTimeout(() => {
-					if (dayContainer && !desktop.current) {
-						isScrolling = true;
-						centerDateButton(currentDate, false);
-					}
+					if (dayContainer && !desktop.current) centerDateButton(currentDate, false);
 				}, 100);
 			},
 			{ signal }
 		);
 
 		resizeObserver = new ResizeObserver(() => {
-			if (dayContainer) {
-				dayContainerScrollLeft = dayContainer.scrollLeft;
-				dayContainerScrollWidth = dayContainer.scrollWidth;
-				if (!desktop.current) {
-					isScrolling = true;
-					centerDateButton(currentDate, false);
-				}
-			}
+			measureTimeline();
+			if (!desktop.current) centerDateButton(currentDate, false);
 		});
 
-		const onScrollEvent = (e: Event) => {
-			if (isScrolling) return;
-
-			const target = e.target as Element;
-			const left = target.scrollLeft;
-
-			if (left === 0) {
-				currentDate.setHours(0);
+		// The tick under the centre line follows the visitor's scroll (mobile)
+		const onScroll = () => {
+			if (programmaticScroll || !dayContainer) return;
+			const timeStep = timeStepAt(dayContainer.scrollLeft);
+			if (timeStep && timeStep.getTime() !== currentDate.getTime()) {
+				currentDate = new SvelteDate(timeStep);
 			}
-			let timeStep =
-				timeStepsComplete[
-					Math.round(
-						(timeStepsComplete.length * target.scrollLeft) / (dayContainerScrollWidth - viewWidth)
-					)
-				];
-			if (timeStep) currentDate = new SvelteDate(timeStep);
 
 			// Live scrub: follow the drag on the nearest cached step
 			if (!mobileScrubbing) {
@@ -716,55 +680,83 @@
 			throttledMobileScrub();
 		};
 
-		const onScrollEndEvent = () => {
-			// Clear isScrolling flag when scrolling ends
-			isScrolling = false;
-
+		// A scroll has come to rest. One this component started just ends; the
+		// visitor's own selects the step it stopped at and snaps to it.
+		const onScrollSettled = () => {
+			clearTimeout(scrollEndTimeout);
 			if (mobileScrubbing && !isDown) {
 				mobileScrubbing = false;
 				setRasterFadeMs(); // restore the default blend duration
 			}
-
-			if (!desktop.current && !isDown) {
-				let timeStep = findTimeStep(currentDate, timeSteps);
-				if (timeStep) currentDate = timeStep;
-				onDateChange(currentDate);
-				centerDateButton(currentDate);
+			if (programmaticScroll) {
+				programmaticScroll = false;
+				return;
 			}
+			if (desktop.current || isDown) return;
+			const timeStep = findTimeStep(currentDate, timeSteps);
+			if (timeStep) currentDate = new SvelteDate(timeStep);
+			onDateChange(currentDate);
+			centerDateButton(currentDate);
+		};
+
+		// The scrollend event tells when a scroll is over, but Safari before 26.2
+		// has none, and elsewhere not every kind of scroll ends with one. So a
+		// scroll also counts as over once no scroll event has come for a moment
+		// and no finger is on the timeline, which may be resting between swipes.
+		let touching = false;
+		const awaitScrollEnd = () => {
+			clearTimeout(scrollEndTimeout);
+			scrollEndTimeout = setTimeout(() => {
+				if (!touching) onScrollSettled();
+			}, 150);
+		};
+
+		// A touch or the wheel takes the timeline over from a scroll of this
+		// component that is still running
+		const takeOver = () => {
+			programmaticScroll = false;
 		};
 
 		if (dayContainer) {
-			dayContainerScrollWidth = dayContainer.scrollWidth;
-			viewWidth = window.innerWidth;
+			measureTimeline();
 			resizeObserver.observe(dayContainer);
-
-			const throttledScrollEvent = throttle((e: Event) => {
-				onScrollEvent(e);
-			}, 25);
-
-			const throttledScrollEndEvent = throttle(() => {
-				onScrollEndEvent();
-			}, 150);
 
 			dayContainer.addEventListener(
 				'scroll',
-				(e) => {
-					if (dayContainer) {
-						dayContainerScrollLeft = dayContainer.scrollLeft;
-					}
-					if (!desktop.current) {
-						throttledScrollEvent(e);
-					}
+				() => {
+					if (dayContainer) dayContainerScrollLeft = dayContainer.scrollLeft;
+					if (!desktop.current) onScroll();
+					awaitScrollEnd();
 				},
 				{ signal }
 			);
-			dayContainer.addEventListener('scrollend', throttledScrollEndEvent, { signal });
+			dayContainer.addEventListener('scrollend', onScrollSettled, { signal });
+			dayContainer.addEventListener('wheel', takeOver, { signal, passive: true });
+			dayContainer.addEventListener(
+				'touchstart',
+				() => {
+					touching = true;
+					takeOver();
+				},
+				{ signal, passive: true }
+			);
+			for (const type of ['touchend', 'touchcancel'] as const) {
+				dayContainer.addEventListener(
+					type,
+					() => {
+						touching = false;
+						awaitScrollEnd();
+					},
+					{ signal }
+				);
+			}
 			dayContainer.addEventListener(
 				'mousedown',
 				(e) => {
 					if (!desktop.current) {
 						if (!dayContainer) return;
 						isDown = true;
+						takeOver();
 						startX = e.pageX - dayContainer.offsetLeft;
 						startY = e.pageY - dayContainer.offsetTop;
 						scrollLeft = dayContainer.scrollLeft;
@@ -774,17 +766,20 @@
 				},
 				{ signal }
 			);
-			dayContainer.addEventListener(
-				'mouseup',
-				() => {
-					if (!desktop.current) {
-						isDown = false;
-						if (dayContainer) dayContainer.style.cursor = 'grab';
-						onScrollEndEvent();
-					}
-				},
-				{ signal }
-			);
+			// mouseleave too: a button let go outside the timeline never reports here
+			for (const type of ['mouseup', 'mouseleave'] as const) {
+				dayContainer.addEventListener(
+					type,
+					() => {
+						if (!desktop.current && isDown) {
+							isDown = false;
+							if (dayContainer) dayContainer.style.cursor = 'grab';
+							onScrollSettled();
+						}
+					},
+					{ signal }
+				);
+			}
 			dayContainer.addEventListener(
 				'mousemove',
 				(e) => {
@@ -810,7 +805,8 @@
 	});
 
 	onDestroy(() => {
-		if (resizeTimeout) clearTimeout(resizeTimeout);
+		clearTimeout(resizeTimeout);
+		clearTimeout(scrollEndTimeout);
 		if (residencyTimer) clearInterval(residencyTimer);
 		listenerController.abort();
 		resizeObserver?.disconnect();
@@ -878,7 +874,7 @@
 			const step = target ? (findTimeStep(target, timeSteps) ?? target) : undefined;
 			if (step) onDateChange(new SvelteDate(step));
 		}
-		if (!hoverInside) hoverX = 0;
+		if (!hoverInside) hoverX = undefined;
 	};
 
 	// Cache residency per valid time: which timesteps sit decoded in RAM and
@@ -943,11 +939,13 @@
 		>
 			<!-- Hover Tooltip -->
 			{#if $metaJson}
-				{#if hoverX && desktop.current}
+				{#if hoverX !== undefined && desktop.current}
+					<!-- pointer-events-none on both labels: they hang into the bar,
+					     and must not take the pointer off it -->
 					<div
 						transition:fade={{ duration: 200 }}
 						style="left: calc({hoverX}px - 33px);"
-						class="absolute shadow-md -top-8 p-0.5 w-16.5 text-center rounded bg-glass/75 backdrop-blur-sm {hoveredHour &&
+						class="absolute pointer-events-none shadow-md -top-8 p-0.5 w-16.5 text-center rounded bg-glass/75 backdrop-blur-sm {hoveredHour &&
 						currentTimeStep &&
 						currentTimeStep.getTime() === hoveredHour.getTime()
 							? 'font-bold'
@@ -970,7 +968,7 @@
 						style="left: clamp(-28px, calc({desktop.current
 							? currentPosition - 33
 							: 0.5 * hoursHoverContainerWidth - 33}px), calc(100% - 38px));"
-						class="absolute md:bg-glass/75 md:shadow-md md:backdrop-blur-sm rounded {!desktop.current
+						class="absolute pointer-events-none md:bg-glass/75 md:shadow-md md:backdrop-blur-sm rounded {!desktop.current
 							? '-top-2 rounded-none!'
 							: '-top-6'} p-0.5 w-16.5 text-center"
 					>
@@ -1196,7 +1194,7 @@
 		<div
 			class="time-selector md:px-0 h-20 md:h-12.5 relative bg-glass/75 backdrop-blur-sm duration-500"
 		>
-			{#if !$animating && (hoverX || currentDate.getTime() !== $time.getTime())}
+			{#if !$animating && (hoverX !== undefined || currentDate.getTime() !== $time.getTime())}
 				<div
 					transition:fade={{ duration: 300 }}
 					class="absolute {desktop.current ? '-left-6' : 'left-1.75'} -top-5 text-xs p-1"
@@ -1213,7 +1211,7 @@
 					: ''} z-10 top-0 left-0 w-full h-5 cursor-pointer"
 			>
 				<!-- Hover Cursor -->
-				{#if hoverX}
+				{#if hoverX !== undefined}
 					<div style="left: {hoverX}px;" class="absolute border border-r top-0 h-3"></div>
 				{/if}
 				<!-- Current Cursor -->
@@ -1261,59 +1259,43 @@
 						</div>
 					{/each}
 				{:else}
-					{#each daySteps as dayStep, i (i)}
+					{#each days as day, i (i)}
+						<!-- As wide as its ticks: 24 hours, or 23 and 25 when the clocks change -->
 						<div
-							class="relative flex h-20 md:h-12.5 {metaFirstResolutionHours === 0.25
-								? 'min-w-85'
-								: 'min-w-42.5'}"
+							class="relative flex h-20 md:h-12.5"
+							style="min-width: calc({dayWidth}px * {day.ticks.length} / {ticksPerDay});"
 						>
 							<!-- Day Names -->
 							<div
 								class="absolute flex mt-10 md:mt-3.25 -translate-x-1/2 left-1/2 items-center justify-center text-center flex-col"
 							>
-								<div class="">{DAY_NAMES[dayStep.getDay()]}</div>
-								<small class="-mt-2">{formatLocalDate(dayStep)}</small>
+								<div class="">{DAY_NAMES[day.start.getDay()]}</div>
+								<small class="-mt-2">{formatLocalDate(day.start)}</small>
 							</div>
-							{#if dayStep.getDate() === $now.getDate()}
+							{#if day.start.getTime() === today && day.ticks.length}
+								<!-- Now, on the scale of the ticks -->
 								<div
-									style="left: {dayWidth *
-										(($now.getTime() - dayStep.getTime()) /
-											MILLISECONDS_PER_DAY)}px; width: calc({dayWidth}px/{metaFirstResolutionHours ===
-									0.25
-										? 72
-										: 24});"
+									style="left: calc({dayWidth}px / {ticksPerDay} * {($now.getTime() -
+										day.ticks[0].getTime()) /
+										tickMs});"
 									class="absolute h-4.5 border-orange-500 z-20 border-l-2"
 								></div>
 							{/if}
 
 							<!-- Hour / 15 Minutes Lines -->
-							<div class="flex mt-1 ml-0 pointer-events-none {i === 0 ? 'justify-self-end' : ''}">
-								{#each timeStepsComplete as timeStep, j (j)}
-									{#if timeStep.getTime() >= dayStep.getTime() && timeStep.getTime() < dayStep.getTime() + MILLISECONDS_PER_DAY}
-										<div
-											style="width: calc({dayWidth}px/{metaFirstResolutionHours === 0.25
-												? 96
-												: 24});"
-											class="h-1.25 {metaFirstResolutionHours !== 0.25 && j % 12 === 0 && j !== 0
-												? 'h-3 md:h-3.25'
-												: ''} {metaFirstResolutionHours !== 0.25 && j % 3 === 0
-												? 'h-2 md:h-2.5'
-												: ''} {metaFirstResolutionHours !== 0.25 && j % 24 === 0 && j !== 0
-												? 'h-4 md:h-6'
-												: ''} {metaFirstResolutionHours === 0.25 && j % 4 === 0
-												? 'h-2.5'
-												: ''} {metaFirstResolutionHours === 0.25 && j % 16 === 0 && j !== 0
-												? 'h-3.25'
-												: ''} border-l-2
-												{!timeSteps?.find((tS) => timeStep.getTime() === tS.getTime())
-												? 'border-foreground/20'
-												: residency.get(timeStep.getTime()) === 'vram'
-													? 'border-blue-500'
-													: residency.get(timeStep.getTime()) === 'ram'
-														? 'border-amber-500'
-														: ''}"
-										></div>
-									{/if}
+							<div class="flex mt-1 ml-0 pointer-events-none">
+								{#each day.ticks as timeStep, j (j)}
+									<div
+										style="width: calc({dayWidth}px/{ticksPerDay});"
+										class="{tickHeight(timeStep, i === 0 && j === 0)} border-l-2
+												{!timeValid(timeStep)
+											? 'border-foreground/20'
+											: residency.get(timeStep.getTime()) === 'vram'
+												? 'border-blue-500'
+												: residency.get(timeStep.getTime()) === 'ram'
+													? 'border-amber-500'
+													: ''}"
+									></div>
 								{/each}
 							</div>
 						</div>
