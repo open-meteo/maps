@@ -64,6 +64,11 @@ export interface GpuRasterManagerOptions {
 	onError?: (error: unknown) => void;
 	/** A GPU layer cannot draw on this device (see WeatherGpuLayerOptions.onFatalError). */
 	onFatalError?: (error: Error) => void;
+	/**
+	 * The map whose `moveend` marks a settled view, when it is not this one:
+	 * the compare map follows the main map by jumps, each of which ends at once.
+	 */
+	settlesWith?: maplibregl.Map;
 }
 
 interface Slot {
@@ -109,7 +114,7 @@ export class GpuRasterManager {
 		// fetches the missing region — the same effect new tile requests have on
 		// the CPU path. No-op when the loaded crop still covers the view.
 		this.onMoveEnd = () => this.refresh();
-		this.map.on('moveend', this.onMoveEnd);
+		(opts.settlesWith ?? map).on('moveend', this.onMoveEnd);
 	}
 
 	/**
@@ -475,7 +480,7 @@ export class GpuRasterManager {
 
 	destroy(): void {
 		this.finalizeTransition();
-		this.map.off('moveend', this.onMoveEnd);
+		(this.opts.settlesWith ?? this.map).off('moveend', this.onMoveEnd);
 		for (const slot of this.slots.values()) {
 			if (this.map.getLayer(slot.layer.id)) this.map.removeLayer(slot.layer.id);
 		}
