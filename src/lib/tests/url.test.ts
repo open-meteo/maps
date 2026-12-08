@@ -4,6 +4,16 @@ import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('$app/env', () => ({ browser: false }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
+// Leaflet and its MapLibre plugin read `window` when they load. The url module
+// only needs their imports to resolve, and the classes built on `L.Control`
+// and the like to be definable: every member of the stub is the stub itself.
+vi.mock('leaflet', () => {
+	const stub: unknown = new Proxy(function () {}, {
+		get: (target, key) => (key in target ? Reflect.get(target, key) : stub)
+	});
+	return { default: stub };
+});
+vi.mock('@maplibre/maplibre-gl-leaflet', () => ({}));
 
 /** Opens a link in a fresh profile: stores start from their defaults. */
 const open = async (search: string) => {
