@@ -1,9 +1,8 @@
 <script lang="ts">
 	import { detectGpuSupport, variableSupportsBarbs } from '@openmeteo/weather-map-layer';
 	import { mode } from 'mode-watcher';
-	import { toast } from 'svelte-sonner';
 
-	import { activeChart, setArrowsOnActiveChart } from '#lib/stores/chart.js';
+	import { activeChart } from '#lib/stores/chart.js';
 	import { activeRenderer } from '#lib/stores/preferences.js';
 	import { convertValue, getDisplayUnit, unitPreferences } from '#lib/stores/units.js';
 	import { type WindStyle, defaultVectorOptions, vectorOptions } from '#lib/stores/vector.js';
@@ -81,7 +80,9 @@
 		})
 	);
 
-	let arrows = $derived($vectorOptions.arrows);
+	// Whether arrows are drawn is decided per source in the chart editor; the
+	// style is global and only matters while some source draws them
+	let arrows = $derived($activeChart.sources.some((source) => source.arrows));
 	let arrowStyle = $derived($vectorOptions.arrowStyle);
 	// The sizing helpers only know the icon alphabets; the sizing section is
 	// hidden for the particle style, so the fallback value is never shown.
@@ -234,22 +235,6 @@
 <svelte:window bind:innerWidth={viewportWidth} bind:innerHeight={viewportHeight} />
 
 <SettingsSection title="Arrows settings">
-	<div class="mt-3 flex gap-3">
-		<Switch
-			id="arrows"
-			class="cursor-pointer"
-			bind:checked={$vectorOptions.arrows}
-			onCheckedChange={() => {
-				updateUrl('arrows', String(arrows));
-				// Applies to every capable source, also on presets/saved charts
-				setArrowsOnActiveChart(arrows);
-				changeOMfileURL();
-				toast.info('Arrows turned ' + (arrows ? 'on' : 'off'));
-			}}
-		/>
-		<Label class="cursor-pointer" for="arrows">Arrows {arrows ? 'on' : 'off'}</Label>
-	</div>
-
 	<div class="mt-3 flex flex-col gap-2" role="radiogroup" aria-label="Arrow style">
 		{#each styles as style (style.value)}
 			{@const selected = arrowStyle === style.value}
