@@ -4,7 +4,12 @@
 	import GripVerticalIcon from '@lucide/svelte/icons/grip-vertical';
 
 	import { terraDrawActive } from '#lib/stores/clipping.js';
-	import { compareDomain, compareSplit, compareTime } from '#lib/stores/compare.js';
+	import {
+		clampCompareSplit,
+		compareDomain,
+		compareSplit,
+		compareTime
+	} from '#lib/stores/compare.js';
 	import { time } from '#lib/stores/time.js';
 	import { domain } from '#lib/stores/variables.js';
 
@@ -12,6 +17,7 @@
 
 	import { createCompareMap, destroyCompareMap, loadCompareMetaData } from '#lib/compare.js';
 	import { formatUTCDateTime } from '#lib/time-format.js';
+	import { updateCompareSplitUrl } from '#lib/url.js';
 
 	let container: HTMLDivElement;
 
@@ -39,10 +45,13 @@
 	const onPointerMove = (e: PointerEvent) => {
 		if (!dragging) return;
 		const { left, width } = container.getBoundingClientRect();
-		$compareSplit = Math.min(Math.max((e.clientX - left) / width, 0.05), 0.95);
+		$compareSplit = clampCompareSplit((e.clientX - left) / width);
 	};
 	const onPointerUp = () => {
+		if (!dragging) return;
 		dragging = false;
+		// Once per drag: every URL update is a navigation
+		updateCompareSplitUrl();
 	};
 
 	const left = $derived(`${$compareSplit * 100}%`);

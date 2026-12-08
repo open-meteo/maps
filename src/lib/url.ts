@@ -22,7 +22,12 @@ import {
 	setPlainVariable,
 	setSources
 } from '#lib/stores/chart.js';
-import { compareDomain } from '#lib/stores/compare.js';
+import {
+	DEFAULT_COMPARE_SPLIT,
+	clampCompareSplit,
+	compareDomain,
+	compareSplit
+} from '#lib/stores/compare.js';
 import { type SelectedLocation, parseCoordinates, selectedLocation } from '#lib/stores/location.js';
 import { map as m } from '#lib/stores/map.js';
 import {
@@ -93,6 +98,17 @@ export const updateUrl = async (
 	goto(fullUrl, { shallow: true, replace: true });
 };
 
+/**
+ * Write the compare divider's position to the `compare_split` param, to two
+ * decimals. Left out at the middle, and while compare mode is off.
+ */
+export const updateCompareSplitUrl = (): Promise<void> =>
+	updateUrl(
+		'compare_split',
+		get(compareDomain) ? String(Math.round(get(compareSplit) * 100) / 100) : undefined,
+		String(DEFAULT_COMPARE_SPLIT)
+	);
+
 /** A malformed time in a link is ignored instead of failing the whole startup. */
 const parseUrlTime = (raw: string | null): Date | undefined => {
 	if (raw?.length !== 15) return undefined;
@@ -162,6 +178,9 @@ export const urlParamsToPreferences = () => {
 	} else if (storedCompare) {
 		url.searchParams.set('compare', storedCompare);
 	}
+
+	const split = parseFloat(params.get('compare_split') ?? '');
+	if (!Number.isNaN(split)) compareSplit.set(clampCompareSplit(split));
 
 	// Only stored here: the map does not exist yet, it opens on the location
 	// (createMap) and marks it once loaded (addLocationMarker)

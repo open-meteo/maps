@@ -12,8 +12,16 @@ import type { DomainMetaDataJson } from '@openmeteo/weather-map-layer';
  */
 export const compareDomain = persisted<string | null>('compare_domain', null);
 
-/** Position of the divider as a fraction of the map width. */
-export const compareSplit = writable(0.5);
+export const DEFAULT_COMPARE_SPLIT = 0.5;
+
+/**
+ * Position of the divider as a fraction of the map width. Mirrored to the
+ * `compare_split` URL param once a drag ends.
+ */
+export const compareSplit = writable(DEFAULT_COMPARE_SPLIT);
+
+/** Keeps the divider's handle on screen. */
+export const clampCompareSplit = (split: number): number => Math.min(Math.max(split, 0.05), 0.95);
 
 /** Metadata of the compared domain's latest run; undefined until loaded. */
 export const compareMeta: Writable<DomainMetaDataJson | undefined> = writable(undefined);

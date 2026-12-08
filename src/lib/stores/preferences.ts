@@ -25,7 +25,7 @@ import { getInitialMetaData, tryGetMetaData } from '#lib/metadata.js';
 
 import { version } from '../../../package.json';
 import { activeChart, defaultChart } from './chart';
-import { compareDomain } from './compare';
+import { DEFAULT_COMPARE_SPLIT, compareDomain, compareSplit } from './compare';
 import { cacheBlockSizeKb, cacheMaxBytesMb, customColorScales } from './om-protocol-settings';
 import { inProgress, latest, metaJson, modelRun, modelRunLocked, now, time } from './time';
 import {
@@ -153,6 +153,7 @@ export const resetStates = async () => {
 
 	domain.set(DEFAULT_DOMAIN);
 	compareDomain.set(null);
+	compareSplit.set(DEFAULT_COMPARE_SPLIT);
 	variable.set('temperature_2m');
 	// After the vector defaults above so the plain chart is built from them.
 	// Saved charts are user data and deliberately survive a reset.

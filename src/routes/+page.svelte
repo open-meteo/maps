@@ -55,6 +55,7 @@
 		restoreLastView,
 		saveLastView,
 		syncChartToUrl,
+		updateCompareSplitUrl,
 		updateUrl,
 		urlParamsToPreferences
 	} from '#lib/url.js';
@@ -200,6 +201,7 @@
 		if (!changed) return;
 
 		updateUrl('compare', compared ?? undefined);
+		updateCompareSplitUrl();
 		toast(
 			compared
 				? 'Comparing with: ' +
