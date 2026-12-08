@@ -6,6 +6,7 @@ import {
 	LEVEL_UNIT_REGEX,
 	createClippingTester,
 	getCachedResolvedClipping,
+	getCellFromLatLong,
 	getColor,
 	getColorScale,
 	getConcreteDomainValue,
@@ -31,8 +32,9 @@ import { defaultArrowStyle } from './chart-styles';
 import { textWhite } from './helpers';
 import { getActiveOmUrls } from './layers';
 import { ZOOM_OFFSET } from './map-controls';
+import { showPopupCell } from './popup-cell';
 import { terraDrawActive } from './stores/clipping';
-import { desktop, opacity } from './stores/preferences';
+import { desktop, opacity, preferences } from './stores/preferences';
 
 import type MapBrowserEvent from 'ol/MapBrowserEvent';
 import type { Coordinate } from 'ol/coordinate';
@@ -466,6 +468,12 @@ const updateExtraSources = async (
 // so a slow earlier lookup cannot overwrite a newer position's values.
 let popupUpdateSeq = 0;
 
+/** Fade out the cell outline and drop lookups in flight, which would draw it back. */
+const clearPopupCell = (): void => {
+	popupUpdateSeq++;
+	showPopupCell(undefined);
+};
+
 /** Update the popup content for the given map coordinate without moving the marker. */
 const updatePopupContent = async (coordinate: Coordinate): Promise<void> => {
 	if (!el || !contentDiv || !valueSpan || !unitSpan || !elevationSpan) return;
@@ -491,6 +499,7 @@ const updatePopupContent = async (coordinate: Coordinate): Promise<void> => {
 		contentDiv.style.backgroundColor = '';
 		contentDiv.style.color = '';
 		setArrow(undefined, 0);
+		showPopupCell(undefined);
 		valueSpan.innerText = 'No layers';
 		unitSpan.innerText = '';
 		elevationSpan.innerText = hasElevation ? `${Math.round(elevation)}m` : '';
@@ -499,10 +508,15 @@ const updatePopupContent = async (coordinate: Coordinate): Promise<void> => {
 		return;
 	}
 
-	// Primary value and extra lines resolve concurrently. A composite is
-	// sampled from the sub-domains active at the map zoom, like its tiles.
-	const [{ value, direction }] = await Promise.all([
-		getValueFromLatLong(coordinates.lat, coordinates.lng, activeUrl, tileZoom()),
+	// Primary value, its grid cell and extra lines resolve concurrently. A
+	// composite is sampled from the sub-domains active at the map zoom, like
+	// its tiles.
+	const zoom = tileZoom();
+	const [{ value, direction }, cell] = await Promise.all([
+		getValueFromLatLong(coordinates.lat, coordinates.lng, activeUrl, zoom),
+		get(preferences).popupGridCell
+			? getCellFromLatLong(coordinates.lat, coordinates.lng, activeUrl, zoom)
+			: undefined,
 		updateExtraSources(coordinates, primary.variable, seq)
 	]);
 	if (seq !== popupUpdateSeq) return;
@@ -520,6 +534,7 @@ const updatePopupContent = async (coordinate: Coordinate): Promise<void> => {
 				contentDiv.style.backgroundColor = '';
 				contentDiv.style.color = '';
 				setArrow(undefined, 0);
+				showPopupCell(undefined);
 				valueSpan.innerText = 'Outside clip';
 				unitSpan.innerText = '';
 				elevationSpan.innerText = hasElevation ? `${Math.round(elevation)}m` : '';
@@ -539,6 +554,7 @@ const updatePopupContent = async (coordinate: Coordinate): Promise<void> => {
 		const units = get(unitPreferences);
 		const displayValue = convertValue(value, colorScale.unit, units);
 		setArrow(direction, value);
+		showPopupCell(cell);
 		valueSpan.innerText = displayValue.toFixed(1);
 		unitSpan.innerText = getDisplayUnit(colorScale.unit, units);
 		elevationSpan.innerText = hasElevation ? `${Math.round(elevation)}m` : '';
@@ -547,6 +563,7 @@ const updatePopupContent = async (coordinate: Coordinate): Promise<void> => {
 		contentDiv.style.backgroundColor = '';
 		contentDiv.style.color = '';
 		setArrow(undefined, 0);
+		showPopupCell(undefined);
 
 		// A composite's extent is its base domain's.
 		const concreteDomainValue = getConcreteDomainValue(get(selectedDomain));
@@ -679,6 +696,11 @@ export const addPopup = (): void => {
 	if (!map) return;
 
 	map.on('pointermove', updatePopup);
+	// Escape, `p` and the settings switch close the popup through the popupMode
+	// subscriber in stores/map.ts, which knows nothing about the cell outline
+	popupMode.subscribe((mode) => {
+		if (mode === null) clearPopupCell();
+	});
 
 	const togglePopupAt = async (coordinate: Coordinate): Promise<void> => {
 		if (!map || get(terraDrawActive)) return;
@@ -738,6 +760,7 @@ export const removePopup = (): void => {
 	if (!map) return;
 
 	map.un('pointermove', updatePopup);
+	clearPopupCell();
 
 	const popup = get(p);
 	if (popup) map.removeOverlay(popup);

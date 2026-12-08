@@ -45,13 +45,14 @@
 	/**
 	 * Keep the settings sheet's switches saying what the chart shows: they are
 	 * the same settings, and they are what every variable picked from the list
-	 * inherits. Their URL params carry the same names.
+	 * inherits. Only arrows have a URL param of their own; contours travel in
+	 * the chart's `sources`.
 	 */
 	const syncVectorSetting = (key: 'contours' | 'arrows') => {
 		const on = get(activeChart).sources.some((source) => source[key]);
 		if ($vectorOptions[key] === on) return;
 		$vectorOptions[key] = on;
-		updateUrl(key, String(on));
+		if (key === 'arrows') updateUrl(key, String(on));
 	};
 
 	/**
