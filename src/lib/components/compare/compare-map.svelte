@@ -90,12 +90,18 @@
 	</button>
 </div>
 
-<!-- The domain of each half, hanging off the divider -->
-<div class="absolute top-2.5 z-60 flex -translate-x-1/2 gap-2.5" style="left: {left}">
-	<div class="bg-glass/75 w-36 overflow-hidden rounded shadow-md backdrop-blur-sm md:w-52">
+<!-- The domain of each half, hanging off the divider. They follow it only as
+     far as both stay on screen: sticking out past the edge, they made the page
+     wider than the viewport, and with that scrollable. `--picker` is the width
+     of one, and gives way on screens too narrow for two. -->
+<div
+	class="absolute top-2.5 z-60 flex -translate-x-1/2 gap-2.5 [--picker:min(9rem,calc(50vw-0.9375rem))] md:[--picker:13rem]"
+	style="left: clamp(calc(var(--picker) + 0.9375rem), {left}, calc(100% - var(--picker) - 0.9375rem));"
+>
+	<div class="bg-glass/75 w-(--picker) overflow-hidden rounded shadow-md backdrop-blur-sm">
 		<DomainSelect selected={$domain} onSelect={(value) => ($domain = value)} bind:open={leftOpen} />
 	</div>
-	<div class="bg-glass/75 w-36 overflow-hidden rounded shadow-md backdrop-blur-sm md:w-52">
+	<div class="bg-glass/75 w-(--picker) overflow-hidden rounded shadow-md backdrop-blur-sm">
 		<DomainSelect
 			selected={$compareDomain ?? undefined}
 			onSelect={(value) => ($compareDomain = value)}
