@@ -35,6 +35,7 @@ import {
 	buildChannels,
 	commitBarrier
 } from '#lib/layers.js';
+import { mirrorLocationMarker } from '#lib/location.js';
 import { addHillshadeLayer, addTerrainSource, getStyle } from '#lib/map-controls.js';
 import { addPopup, refreshPopup, removePopupHost } from '#lib/popup.js';
 import { findTimeStep } from '#lib/time-utils.js';
@@ -45,6 +46,7 @@ let frameManager: FrameManager | undefined;
 let seamlessBorders: SeamlessBorderOverlay | undefined;
 let unsyncCameras: (() => void) | undefined;
 let unmirrorTerraDraw: (() => void) | undefined;
+let unmirrorLocation: (() => void) | undefined;
 // Sources and layers can only be added once the style is in (load, style reload)
 let compareStyleReady = false;
 let unfollowPreferences: (() => void) | undefined;
@@ -221,6 +223,7 @@ export const createCompareMap = async (container: HTMLElement): Promise<void> =>
 	compareMap = map;
 	unsyncCameras = syncCameras(main, map);
 	unmirrorTerraDraw = mirrorTerraDraw(main, map);
+	unmirrorLocation = mirrorLocationMarker(map);
 	// Toggles after the load; the load itself applies the current preferences
 	unfollowPreferences = preferences.subscribe(() => {
 		if (frameManager && compareMap) applyBasemapPreferences(compareMap);
@@ -252,6 +255,8 @@ export const destroyCompareMap = (): void => {
 	unsyncCameras = undefined;
 	unmirrorTerraDraw?.();
 	unmirrorTerraDraw = undefined;
+	unmirrorLocation?.();
+	unmirrorLocation = undefined;
 	compareStyleReady = false;
 	unfollowPreferences?.();
 	unfollowPreferences = undefined;
