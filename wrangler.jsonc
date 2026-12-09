@@ -1,0 +1,17 @@
+{
+	// Must match the Worker name in the Cloudflare dashboard
+	"name": "maps",
+	"compatibility_date": "2026-12-07",
+	// The site is fully static: there is no Worker script, every request is
+	// answered from the asset store. Unknown paths get the prerendered page,
+	// which is what Pages did for a build without a 404.html.
+	"assets": {
+		"directory": "./build",
+		"not_found_handling": "single-page-application"
+	},
+	// Branch previews, as on Pages. Preview builds themselves are switched on in
+	// the dashboard (Settings > Build > Branch control).
+	"preview_urls": true,
+	"previews": {},
+	"send_metrics": false
+}
