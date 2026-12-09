@@ -5,7 +5,7 @@
  */
 import { type Domain, closestModelRun } from '@openmeteo/weather-map-layer';
 
-import { ARCHIVE_START, archiveDomain } from './archive';
+import { archiveDomain, archiveStart } from './archive';
 import { MILLISECONDS_PER_WEEK } from './constants';
 
 /** The `model_interval` of a domain: how often it runs. */
@@ -61,8 +61,9 @@ export const runHistory = (latestRun: Date, interval: ModelInterval): Date[] => 
 
 export const runCatalogue = (domain: Domain, latestRun: Date): RunCatalogue => {
 	const interval = domain.model_interval;
-	if (archiveDomain(domain.value)) {
-		return { kind: 'archive', interval, oldest: ARCHIVE_START, newest: latestRun };
+	const archive = archiveDomain(domain.value);
+	if (archive) {
+		return { kind: 'archive', interval, oldest: archiveStart(archive), newest: latestRun };
 	}
 	const history = runHistory(latestRun, interval);
 	return { kind: 'server', interval, oldest: history[history.length - 1], newest: latestRun };

@@ -3,8 +3,8 @@ import { BASE_URI, fmtModelRun, fmtSelectedTime } from './helpers';
 
 /**
  * The file holding `domain`'s data for one time step of a run: the data
- * server's `.om` file, or for an archive domain the `.idx` inventory of the
- * GRIB file in NOAA's bucket. Without query parameters.
+ * server's `.om` file, or for an archive domain the index of the GRIB file
+ * at its publisher. Without query parameters.
  */
 export const dataFileUrl = (domain: string, modelRun: Date, time: Date): string => {
 	const archive = archiveDomain(domain);

@@ -1,12 +1,19 @@
 <script lang="ts">
 	import { latest, time } from '#lib/stores/time.js';
+	import { selectedDomain } from '#lib/stores/variables.js';
 
 	import * as Select from '#lib/components/ui/select/index.js';
 
-	import { ARCHIVE_START } from '#lib/archive.js';
+	import { archiveDomain, archiveStart } from '#lib/archive.js';
 	import { pad } from '#lib/helpers.js';
 	import { selectTime, validTimes } from '#lib/time-navigation.js';
 	import { monthsBefore } from '#lib/time-utils.js';
+
+	// The first run of the selected archive
+	const start = $derived.by(() => {
+		const archive = archiveDomain($selectedDomain.value);
+		return archive ? archiveStart(archive) : new Date(0);
+	});
 
 	// Jumps back from the present: an archive is browsed by "how long ago"
 	const PRESETS: { value: string; label: string; back: (now: Date) => Date }[] = [
@@ -22,7 +29,7 @@
 		{ value: '1y', label: '1 year ago', back: (now) => monthsBefore(now, 12) },
 		{ value: '2y', label: '2 years ago', back: (now) => monthsBefore(now, 24) },
 		{ value: '3y', label: '3 years ago', back: (now) => monthsBefore(now, 36) },
-		{ value: 'start', label: 'Start of archive', back: () => ARCHIVE_START }
+		{ value: 'start', label: 'Start of archive', back: () => start }
 	];
 
 	const isoLocalDay = (date: Date) =>
@@ -57,7 +64,7 @@
 		type="date"
 		class="h-5 cursor-pointer rounded-md bg-transparent px-1 font-medium tabular-nums transition-colors hover:bg-foreground/5 focus-visible:outline-none"
 		value={day}
-		min={isoLocalDay(ARCHIVE_START)}
+		min={isoLocalDay(start)}
 		max={newestTime ? isoLocalDay(newestTime) : undefined}
 		onchange={onDay}
 		aria-label="Jump to a date"

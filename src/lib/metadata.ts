@@ -52,7 +52,7 @@ export const getInitialMetaData = async (): Promise<boolean> => {
 			// The bucket has no run info: its newest cycle is the latest run and
 			// nothing is in progress separately (a cycle still uploading is the
 			// latest run with the hours that have arrived)
-			const run = await newestArchiveRun();
+			const run = await newestArchiveRun(archive);
 			if (!run) throw new Error('no runs found');
 			const meta = await archiveMetaData(archive, run);
 			if (get(d) !== domain.value) return false;

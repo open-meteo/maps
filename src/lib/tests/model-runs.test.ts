@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { ARCHIVE_START } from '#lib/archive.js';
+import { archiveDomain, archiveStart } from '#lib/archive.js';
 import { MILLISECONDS_PER_WEEK } from '#lib/constants.js';
 import { domainOptions } from '#lib/domains.js';
 import {
@@ -16,6 +16,7 @@ import {
 const latest = new Date('2026-11-11T06:00:00Z');
 const hour = (n: number) => new Date(latest.getTime() + n * 3600_000);
 const find = (value: string) => domainOptions.find((domain) => domain.value === value)!;
+const ARCHIVE_START = archiveStart(archiveDomain('ncep_gfs025_archive')!);
 
 describe('runHistory', () => {
 	it('lists the latest run and the week before it at the model interval, newest first', () => {
@@ -47,6 +48,12 @@ describe('runCatalogue', () => {
 		expect(catalogue.kind).toBe('archive');
 		expect(catalogue.oldest).toEqual(ARCHIVE_START);
 		expect(catalogue.newest).toEqual(latest);
+	});
+
+	it('starts each archive at its own first run', () => {
+		const catalogue = runCatalogue(find('ecmwf_ifs025_archive'), latest);
+		expect(catalogue.kind).toBe('archive');
+		expect(catalogue.oldest).toEqual(new Date('2024-03-01T00:00:00Z'));
 	});
 });
 
