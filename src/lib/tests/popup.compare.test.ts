@@ -2,37 +2,42 @@ import { get } from 'svelte/store';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type * as maplibregl from 'maplibre-gl';
+import type * as mapboxgl from 'mapbox-gl';
 
 vi.mock('$app/env', () => ({ browser: false }));
 vi.mock('$app/navigation', () => ({ goto: vi.fn() }));
 
 // A marker that records the map it is on and where
-vi.mock('maplibre-gl', async (importOriginal) => ({
-	...(await importOriginal<typeof import('maplibre-gl')>()),
-	Marker: class {
-		map: unknown;
-		lngLat: unknown;
-		setLngLat(lngLat: unknown) {
-			this.lngLat = lngLat;
-			return this;
+vi.mock('mapbox-gl', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('mapbox-gl')>();
+	return {
+		default: {
+			...actual.default,
+			Marker: class {
+				map: unknown;
+				lngLat: unknown;
+				setLngLat(lngLat: unknown) {
+					this.lngLat = lngLat;
+					return this;
+				}
+				getLngLat() {
+					return this.lngLat;
+				}
+				addTo(map: unknown) {
+					this.map = map;
+					return this;
+				}
+				remove() {
+					this.map = undefined;
+					return this;
+				}
+				on() {
+					return this;
+				}
+			}
 		}
-		getLngLat() {
-			return this.lngLat;
-		}
-		addTo(map: unknown) {
-			this.map = map;
-			return this;
-		}
-		remove() {
-			this.map = undefined;
-			return this;
-		}
-		on() {
-			return this;
-		}
-	}
-}));
+	};
+});
 
 // The frame of the main map; the compare map's comes with its host
 vi.mock('#lib/layers.js', () => ({ getActiveOmUrls: () => mainUrls }));
@@ -79,7 +84,7 @@ const fakeMap = () => {
 		getCenter: () => ({ lng: 0, lat: 0 }),
 		getZoom: () => 5,
 		queryTerrainElevation: () => null
-	} as unknown as maplibregl.Map;
+	} as unknown as mapboxgl.Map;
 	const fire = (type: string) => handlers.get(type)?.forEach((handler) => handler());
 	return { map, state, fire };
 };
@@ -87,7 +92,7 @@ const fakeMap = () => {
 // The document only once the modules are loaded: the persisted stores take a
 // document for a browser with localStorage
 const load = async () => {
-	const { LngLat } = await import('maplibre-gl');
+	const { LngLat } = (await import('mapbox-gl')).default;
 	const { map, popup, popupMode } = await import('#lib/stores/map.js');
 	const { compareSplit } = await import('#lib/stores/compare.js');
 	const { preferences } = await import('#lib/stores/preferences.js');
