@@ -56,15 +56,12 @@ const ATMOS_LAYOUT_SINCE = Date.UTC(2021, 2, 22, 12);
 /** The highest forecast hour of a finished GFS run. */
 const GFS_FINAL_FORECAST_HOUR = 384;
 
-/** ECMWF's own portal, which keeps the runs of four days. */
-const ECMWF_PORTAL = 'https://data.ecmwf.int/forecasts';
-/** Its mirror on AWS Open Data, which keeps every run in the same layout. */
-const ECMWF_MIRROR = 'https://ecmwf-forecasts.s3.eu-central-1.amazonaws.com';
 /**
- * Runs of today and the two days before are read from the portal, older ones
- * from the mirror: the mirror throttles downloads, the portal has no history.
+ * Google's mirror of ECMWF's open data, which keeps every run. ECMWF's own
+ * portal keeps four days, and the mirror on AWS answers most downloads with
+ * `503 Slow Down`.
  */
-const ECMWF_PORTAL_DAYS = 3;
+const ECMWF_BUCKET = 'https://storage.googleapis.com/ecmwf-open-data';
 /** Until this day the 06 and 18 UTC runs were published as the `scda` stream. */
 const ECMWF_OPER_AT_EVERY_CYCLE_SINCE = Date.UTC(2026, 4, 12);
 
@@ -145,26 +142,16 @@ const ecmwfStream = (run: Date) =>
 const ecmwfRunPrefix = (run: Date) =>
 	`${yyyymmdd(run)}/${pad(run.getUTCHours())}z/ifs/0p25/${ecmwfStream(run)}/`;
 
-const ecmwfHost = (run: Date) => {
-	const today = new Date();
-	const firstPortalDay = Date.UTC(
-		today.getUTCFullYear(),
-		today.getUTCMonth(),
-		today.getUTCDate() - (ECMWF_PORTAL_DAYS - 1)
-	);
-	return run.getTime() >= firstPortalDay ? ECMWF_PORTAL : ECMWF_MIRROR;
-};
-
 const ecmwf: ArchiveSource = {
 	// The first day in the layout of today; the 0.4° files before it are not read
 	start: new Date(Date.UTC(2024, 2, 1)),
-	bucket: ECMWF_MIRROR,
+	bucket: ECMWF_BUCKET,
 	dayPrefix: (day) => `${yyyymmdd(day)}/`,
 	cycle: /\/(\d\d)z\/$/,
 	stepPrefix: (_archive, run) => ecmwfRunPrefix(run),
 	step: () => /-(\d+)h-\w+-fc\.index$/,
 	indexUrl: (_archive, run, hour) =>
-		`${ecmwfHost(run)}/${ecmwfRunPrefix(run)}` +
+		`${ECMWF_BUCKET}/${ecmwfRunPrefix(run)}` +
 		`${yyyymmdd(run)}${pad(run.getUTCHours())}0000-${hour}h-${ecmwfStream(run)}-fc.index`,
 	// The forecast length grew over the years, so no hour marks the end of
 	// every run; a day after its start a run has long been published
@@ -189,10 +176,9 @@ export const forecastHour = (run: Date, time: Date): number =>
 const FETCH_ATTEMPTS = 3;
 
 /**
- * `fetch` that asks again after a server error, as the layer's reader does:
- * ECMWF's mirror answers part of its requests with `503 Slow Down`. Those
- * answers carry no CORS headers, so the browser reports them as a failed
- * request, which is tried again too.
+ * `fetch` that asks again after a server error, as the layer's reader does.
+ * A bucket's throttling answers carry no CORS headers, so the browser reports
+ * them as a failed request, which is tried again too.
  */
 const fetchOk = async (url: URL | string): Promise<Response> => {
 	for (let attempt = 1; ; attempt++) {

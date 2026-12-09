@@ -17,11 +17,9 @@ const gfs025 = archiveDomain('ncep_gfs025_archive')!;
 const gfs013 = archiveDomain('ncep_gfs013_archive')!;
 const ifs025 = archiveDomain('ecmwf_ifs025_archive')!;
 
-const PORTAL = 'https://data.ecmwf.int/forecasts';
-const MIRROR = 'https://ecmwf-forecasts.s3.eu-central-1.amazonaws.com';
+const MIRROR = 'https://storage.googleapis.com/ecmwf-open-data';
 
 afterEach(() => {
-	vi.useRealTimers();
 	vi.unstubAllGlobals();
 });
 
@@ -64,16 +62,6 @@ describe('archiveIndexUrl of the ECMWF archive', () => {
 		expect(archiveIndexUrl(ifs025, new Date('2026-05-12T06:00:00Z'), 0)).toBe(
 			`${MIRROR}/20260512/06z/ifs/0p25/oper/20260512060000-0h-oper-fc.index`
 		);
-	});
-
-	it('reads the runs of today and the two days before from the portal', () => {
-		vi.useFakeTimers();
-		vi.setSystemTime(new Date('2026-12-09T16:00:00Z'));
-		const path = (day: string) =>
-			`/202612${day}/00z/ifs/0p25/oper/202612${day}000000-3h-oper-fc.index`;
-		expect(archiveIndexUrl(ifs025, new Date('2026-12-09T00:00:00Z'), 3)).toBe(PORTAL + path('09'));
-		expect(archiveIndexUrl(ifs025, new Date('2026-12-07T00:00:00Z'), 3)).toBe(PORTAL + path('07'));
-		expect(archiveIndexUrl(ifs025, new Date('2026-12-06T18:00:00Z'), 3)).toContain(MIRROR);
 	});
 });
 
@@ -144,7 +132,7 @@ describe('the ECMWF archive listing', () => {
 		expect(await archiveForecastHours(ifs025, run)).toEqual([0, 3, 144]);
 	});
 
-	it('asks again when the mirror throttles, and gives up on the third answer', async () => {
+	it('asks again when the bucket throttles, and gives up on the third answer', async () => {
 		const listing = xml(key('20261027060000-0h-oper-fc.index'));
 		// A throttling answer has no CORS headers, so a browser rejects the request instead
 		const answers = [503, 'rejected', 200, 503, 503, 503, 404];
