@@ -317,9 +317,6 @@
 .popup {
 	height: 58px;
 	top: -13.5px;
-	/* A marker of the main map, kept above the compare map that covers it
-	   right of the divider */
-	z-index: 1;
 }
 
 .popup-wrapper {
