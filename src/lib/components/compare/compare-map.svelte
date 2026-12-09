@@ -3,7 +3,6 @@
 
 	import GripVerticalIcon from '@lucide/svelte/icons/grip-vertical';
 
-	import { terraDrawActive } from '#lib/stores/clipping.js';
 	import {
 		clampCompareSplit,
 		compareDomain,
@@ -64,14 +63,15 @@
      `map` class, not Tailwind's `absolute`: MapLibre's own stylesheet makes
      every map container `position: relative` with `overflow: hidden`, and
      being unlayered it beats a layered utility, which left this container
-     with no height and the canvas clipped away. Clipping shapes are drawn on
-     the main map, so while a draw mode is on, pointer events pass through to
-     it and a shape can be drawn across the divider (the compare map mirrors
-     the drawing, see compare.ts). -->
+     with no height and the canvas clipped away. Pointer events pass through
+     to the main map, which takes every gesture for both halves: a pinch with
+     a finger on either side of the divider, the popup dragged across it, a
+     clipping shape drawn over it (the compare map follows the camera and
+     mirrors the drawing, see compare.ts). -->
 <div
 	bind:this={container}
-	class="map"
-	style="clip-path: inset(0 0 0 {left});{$terraDrawActive ? ' pointer-events: none;' : ''}"
+	class="map pointer-events-none"
+	style="clip-path: inset(0 0 0 {left});"
 ></div>
 
 <!-- The divider: a hairline under the bottom overlays, and the grab handle
