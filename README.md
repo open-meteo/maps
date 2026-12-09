@@ -51,7 +51,7 @@ The `data_spatial` tree is served from two places:
 
 ### Cross-origin isolation
 
-The weather-map-layer renders through `SharedArrayBuffer`, which needs cross-origin isolation. The dev and preview servers send the required `COOP`/`COEP` headers via a plugin in `vite.config.ts`; in production the same headers come from `static/_headers` (Cloudflare Pages). If these headers are ever dropped, the app still works but falls back to a slower path that copies data to every worker.
+The weather-map-layer renders through `SharedArrayBuffer`, which needs cross-origin isolation. The dev and preview servers send the required `COOP`/`COEP` headers via a plugin in `vite.config.ts`; in production the same headers come from `static/_headers` (Cloudflare Workers static assets, configured in `wrangler.jsonc`). If these headers are ever dropped, the app still works but falls back to a slower path that copies data to every worker.
 
 ### Working on the weather-map-layer locally
 

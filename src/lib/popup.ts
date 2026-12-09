@@ -22,6 +22,7 @@ import {
 	pickPrimarySource,
 	sourceDrawsSomething
 } from '#lib/stores/chart.js';
+import { compareSplit } from '#lib/stores/compare.js';
 import { map as m, popup as p, popupMode } from '#lib/stores/map.js';
 import { omProtocolSettings } from '#lib/stores/om-protocol-settings.js';
 import { convertValue, getDisplayUnit, unitPreferences } from '#lib/stores/units.js';
@@ -46,13 +47,27 @@ let elevationSpan: HTMLSpanElement | undefined;
 let extrasDiv: HTMLDivElement | undefined;
 let stemDiv: HTMLDivElement | undefined;
 
-// The maps the popup can sit on, each with the frame its values are read
-// from: the main map, and the compare map while it exists (see addPopup)
-const hosts = new Map<mapboxgl.Map, () => Map<string, string>>();
-// The map the popup sits on: the one the pointer was last over
+// The popup is a marker of the main map, which takes every gesture. While
+// comparing, the compare map covers it right of the divider: there the popup
+// reads the compare map's frame and its cell is outlined on that map.
+interface CompareHost {
+	map: mapboxgl.Map;
+	/** The frame the compare map shows. */
+	urls: () => Map<string, string>;
+}
+let compareHost: CompareHost | undefined;
+// The map whose frame the popup last read: the one covering its position
 let popupMap: mapboxgl.Map | undefined;
 const activeUrls = (): Map<string, string> =>
-	(popupMap ? hosts.get(popupMap)?.() : undefined) ?? getActiveOmUrls();
+	compareHost && popupMap === compareHost.map ? compareHost.urls() : getActiveOmUrls();
+
+/** The map that shows at `lngLat`: the compare map right of the divider. */
+const hostAt = (lngLat: mapboxgl.LngLat): mapboxgl.Map | undefined => {
+	const main = get(m);
+	if (!main || !compareHost) return main;
+	const { x } = main.project(lngLat);
+	return x > get(compareSplit) * main.getContainer().clientWidth ? compareHost.map : main;
+};
 
 // Cached clipping tester — recomputed only when clippingOptions reference changes.
 let cachedClippingOptionsRef: unknown = undefined;
@@ -512,7 +527,9 @@ const updatePopupContent = async (coordinates: mapboxgl.LngLat): Promise<void> =
 	if (!el || !contentDiv || !valueSpan || !unitSpan || !elevationSpan) return;
 
 	const seq = ++popupUpdateSeq;
-	const map = popupMap ?? get(m);
+	// Where the marker is drawn: its own position names the world copy it is on
+	popupMap = hostAt(get(p)?.getLngLat() ?? coordinates);
+	const map = popupMap;
 
 	const elevation = map?.queryTerrainElevation(coordinates);
 	const hasElevation = typeof elevation === 'number' && isFinite(elevation);
@@ -617,16 +634,10 @@ const updatePopupContent = async (coordinates: mapboxgl.LngLat): Promise<void> =
 	}
 };
 
-/**
- * Ensure the marker exists, place it at `coordinates` on `map` (where it
- * last was, else the main map), and update its content.
- */
-export const renderPopup = async (
-	coordinates: mapboxgl.LngLat,
-	map: mapboxgl.Map | undefined = popupMap ?? get(m)
-): Promise<void> => {
+/** Ensure the marker exists, place it at `coordinates`, and update its content. */
+export const renderPopup = async (coordinates: mapboxgl.LngLat): Promise<void> => {
+	const map = get(m);
 	if (!get(popupMode) || !map) return;
-	popupMap = map;
 
 	if (!el || !contentDiv || !valueSpan || !unitSpan || !elevationSpan) initPopupDiv();
 	if (!el || !contentDiv || !valueSpan || !unitSpan || !elevationSpan) return;
@@ -655,13 +666,36 @@ export const refreshPopup = async (): Promise<void> => {
 	if (lngLat) await updatePopupContent(lngLat);
 };
 
+/** Read the popup again once the view or the divider has moved it onto the other half. */
+const followHalf = (): void => {
+	const lngLat = get(p)?.getLngLat();
+	if (lngLat && hostAt(lngLat) !== popupMap) void updatePopupContent(lngLat);
+};
+
+/**
+ * The compare map and the frame it shows, while it exists: the popup reads
+ * that frame right of the divider. Undefined ahead of the map's removal.
+ */
+let unfollowSplit: (() => void) | undefined;
+export const setPopupCompareHost = (host: CompareHost | undefined): void => {
+	unfollowSplit?.();
+	unfollowSplit = undefined;
+	if (compareHost) dropPopupCells(compareHost.map);
+	compareHost = host;
+	if (host) unfollowSplit = compareSplit.subscribe(followHalf);
+	else if (popupMap !== get(m)) {
+		popupMap = undefined;
+		followHalf();
+	}
+};
+
 const updatePopup = async (e: mapboxgl.MapMouseEvent): Promise<void> => {
 	if (get(popupMode) === 'follow' && !get(terraDrawActive)) {
 		const popup = get(p);
 		if (popup) {
 			popup.setLngLat(e.lngLat);
 		}
-		await renderPopup(e.lngLat, e.target);
+		await renderPopup(e.lngLat);
 	}
 };
 
@@ -699,29 +733,20 @@ export const suppressPopupTap = (ms: number = DOUBLE_TAP_WINDOW_MS): void => {
 	suppressTapsUntil = Date.now() + ms;
 };
 
-/**
- * Bind the popup gestures to `map`; `urls` resolves the frame its values
- * are read from. The main map by default, the compare map while comparing.
- */
-export const addPopup = (
-	map: mapboxgl.Map | undefined = get(m),
-	urls: () => Map<string, string> = getActiveOmUrls
-): void => {
+export const addPopup = (): void => {
+	const map = get(m);
 	if (!map) return;
 	// Escape, `p` and the settings switch close the popup through the popupMode
-	// subscriber in stores/map.ts, which knows nothing about the cell outline.
-	// Subscribed once, with the first host: the compare map comes and goes
-	if (!hosts.size) {
-		popupMode.subscribe((mode) => {
-			if (mode === null) clearPopupCell();
-		});
-	}
-	hosts.set(map, urls);
+	// subscriber in stores/map.ts, which knows nothing about the cell outline
+	popupMode.subscribe((mode) => {
+		if (mode === null) clearPopupCell();
+	});
 
 	map.on('mousemove', updatePopup);
 	// Bearing, pitch and, under pitch, the marker's screen position all change
 	// the apparent direction; `move` covers every one of them
 	map.on('move', realignArrow);
+	map.on('move', followHalf);
 
 	const togglePopupAt = async (lngLat: mapboxgl.LngLat): Promise<void> => {
 		if (!map || get(terraDrawActive)) return;
@@ -733,13 +758,11 @@ export const addPopup = (
 			return;
 		}
 
-		// Re-add the mousemove listeners (removed by a previous removePopup)
-		for (const host of hosts.keys()) {
-			host.off('mousemove', updatePopup);
-			host.on('mousemove', updatePopup);
-		}
+		// Re-add mousemove listener (may have been removed by a previous removePopup)
+		map.off('mousemove', updatePopup);
+		map.on('mousemove', updatePopup);
 
-		await renderPopup(lngLat, map);
+		await renderPopup(lngLat);
 	};
 
 	let pendingTap: ReturnType<typeof setTimeout> | null = null;
@@ -778,23 +801,13 @@ export const addPopup = (
 };
 
 export const removePopup = (): void => {
-	for (const host of hosts.keys()) host.off('mousemove', updatePopup);
+	const map = get(m);
+	if (!map) return;
+
+	map.off('mousemove', updatePopup);
 	clearPopupCell();
 
 	const popup = get(p);
 	popup?.remove();
 	p.set(undefined);
-};
-
-/**
- * Forget a map the popup was bound to, ahead of its removal; a popup sitting
- * on it moves back to the main map.
- */
-export const removePopupHost = (map: mapboxgl.Map): void => {
-	hosts.delete(map);
-	dropPopupCells(map);
-	if (popupMap !== map) return;
-	popupMap = undefined;
-	const lngLat = get(p)?.getLngLat();
-	if (lngLat) void renderPopup(lngLat);
 };

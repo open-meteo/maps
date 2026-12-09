@@ -1,7 +1,7 @@
 /**
  * Compare mode: a second map, clipped to the right of a draggable divider,
- * shows the active chart for another domain. The two cameras follow each
- * other, the basemap extras (hillshade, terrain) follow the preferences, and
+ * shows the active chart for another domain. It follows the main map's
+ * camera and takes no input itself, the basemap extras (hillshade, terrain) follow the preferences, and
  * the compare frame is rebuilt from the same chart whenever the main one is
  * (see changeOMfileURL), so every setting applies to both halves. The
  * compared domain is read from its own latest run at the valid time nearest
@@ -37,7 +37,7 @@ import {
 } from '#lib/layers.js';
 import { mirrorLocationMarker } from '#lib/location.js';
 import { addHillshadeLayer, addTerrainSource, getStyle } from '#lib/map-controls.js';
-import { addPopup, refreshPopup, removePopupHost } from '#lib/popup.js';
+import { refreshPopup, setPopupCompareHost } from '#lib/popup.js';
 import { findTimeStep } from '#lib/time-utils.js';
 import { getOmUrlForSource } from '#lib/url.js';
 
@@ -62,51 +62,25 @@ const cameraOf = (map: mapboxgl.Map): mapboxgl.CameraOptions => ({
 });
 
 /**
- * Each map follows the other's camera: gestures, their inertia and flights
- * (location search) alike. The jump fires move events on the followed map
- * synchronously; the guard keeps those from echoing back. A jump also stops
- * the target map's gestures, so one that still glides (drag inertia, scroll
- * zoom) would cut a gesture begun on the other map on every frame; its
- * animation is stopped as soon as the visitor takes the other map.
+ * The compare map follows the main map's camera: gestures, their inertia and
+ * flights (location search) alike. Only the main map takes input (see
+ * compare-map.svelte), so nothing has to flow back.
  */
 const syncCameras = (main: mapboxgl.Map, compare: mapboxgl.Map): (() => void) => {
-	let syncing = false;
-	const follow = (from: mapboxgl.Map, to: mapboxgl.Map) => () => {
-		if (syncing) return;
-		syncing = true;
-		to.jumpTo(cameraOf(from));
-		syncing = false;
-	};
-	const takeOver = (other: mapboxgl.Map) => () => other.stop();
-	const onMainMove = follow(main, compare);
-	const onCompareMove = follow(compare, main);
-	const onMainGesture = takeOver(compare);
-	const onCompareGesture = takeOver(main);
+	const onMainMove = () => compare.jumpTo(cameraOf(main));
 	const onProjectionChange = () => compare.setProjection(main.getProjection());
-	const gestures = ['mousedown', 'touchstart', 'wheel'] as const;
 
 	main.on('move', onMainMove);
-	compare.on('move', onCompareMove);
-	for (const gesture of gestures) {
-		main.on(gesture, onMainGesture);
-		compare.on(gesture, onCompareGesture);
-	}
 	main.on('projectiontransition', onProjectionChange);
 	return () => {
 		main.off('move', onMainMove);
-		compare.off('move', onCompareMove);
-		for (const gesture of gestures) {
-			main.off(gesture, onMainGesture);
-			compare.off(gesture, onCompareGesture);
-		}
 		main.off('projectiontransition', onProjectionChange);
 	};
 };
 
 // Terra-draw draws on the main map only, which lies under the compare map:
-// while a draw mode is on, the compare map lets pointer events through (see
-// compare-map.svelte) and shows copies of terra-draw's render sources, so
-// the shape and its handles appear on both halves. The adapter updates the
+// the compare map shows copies of terra-draw's render sources, so the shape
+// and its handles appear on both halves. The adapter updates the
 // sources on every render; the copies follow their sourcedata events.
 const TERRA_DRAW_SOURCES = ['td-polygon', 'td-linestring', 'td-point'];
 
@@ -213,14 +187,11 @@ export const createCompareMap = async (container: HTMLElement): Promise<void> =>
 		container,
 		style,
 		...cameraOf(main),
-		keyboard: false,
+		// Every gesture goes to the main map underneath (see compare-map.svelte)
+		interactive: false,
 		attributionControl: false,
 		maxPitch: 85
 	});
-	// The main map's gestures (see setMapControlSettings)
-	map.touchZoomRotate.disableRotation();
-	map.scrollZoom.setZoomRate(1 / 85);
-	map.scrollZoom.setWheelZoomRate(1 / 85);
 
 	compareMap = map;
 	unsyncCameras = syncCameras(main, map);
@@ -232,8 +203,8 @@ export const createCompareMap = async (container: HTMLElement): Promise<void> =>
 	});
 	map.on('load', () => {
 		setUpStyle();
-		// The popup follows the pointer onto this half, reading this map's frame
-		addPopup(map, () => activeOmUrlsOf(frameManager));
+		// On this half the popup reads this map's frame
+		setPopupCompareHost({ map, urls: () => activeOmUrlsOf(frameManager) });
 	});
 };
 
@@ -265,7 +236,7 @@ export const destroyCompareMap = (): void => {
 	frameManager?.destroy();
 	frameManager = undefined;
 	seamlessBorders = undefined;
-	if (compareMap) removePopupHost(compareMap);
+	setPopupCompareHost(undefined);
 	compareMap?.remove();
 	compareMap = undefined;
 	compareMeta.set(undefined);
