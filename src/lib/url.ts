@@ -51,7 +51,8 @@ import {
 	parseClipCountriesParam,
 	serializeClipCountriesParam
 } from './clipping';
-import { BASE_URI, fmtModelRun, fmtSelectedTime, hashValue } from './helpers';
+import { dataFileQuery, dataFileUrl } from './data-url';
+import { hashValue } from './helpers';
 import { clippingCountryCodes } from './stores/clipping';
 import { omProtocolSettings } from './stores/om-protocol-settings';
 import { formatUTCDateTime, parseISOWithoutTimezone } from './time-format';
@@ -308,8 +309,8 @@ export const getOmUrlForSource = (
 ): string | undefined => {
 	if (!path) return undefined;
 
-	let result = `${BASE_URI}/${path.domain}/${fmtModelRun(path.modelRun)}/${fmtSelectedTime(path.time)}.om`;
-	result += `?variable=${source.variable}`;
+	let result = dataFileUrl(path.domain, path.modelRun, path.time);
+	result += `${dataFileQuery(path.domain)}variable=${source.variable}`;
 	// A rate is the stored sum over the file's time step: the layer's rule
 	// needs the step length, which only the run's valid times give
 	if (variableUsesDeltaTime(source.variable)) {
