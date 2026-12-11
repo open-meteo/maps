@@ -9,6 +9,8 @@
 
 	import { activeChart } from '#lib/stores/chart.js';
 	import { compareDomain, compareLoading } from '#lib/stores/compare.js';
+	import { epsMeta } from '#lib/stores/eps.js';
+	import { loadLocalOmFile } from '#lib/stores/local-file.js';
 	import { map } from '#lib/stores/map.js';
 	import { initStoredState, loading, url } from '#lib/stores/preferences.js';
 	import { installRequestCounter } from '#lib/stores/request-counter.js';
@@ -192,6 +194,11 @@
 		changeOMfileURL();
 	});
 
+	// An EPS chart source can only render once the sibling's metadata has loaded.
+	const epsSubscription = epsMeta.subscribe((meta) => {
+		if (meta) changeOMfileURL();
+	});
+
 	// Undefined only before the subscription's initial synchronous call, which
 	// reflects the stored or URL-parsed state and must not toast or touch the URL
 	let lastCompareDomain: string | null | undefined;
@@ -218,6 +225,7 @@
 		}
 		domainSubscription(); // unsubscribe
 		chartSubscription(); // unsubscribe
+		epsSubscription(); // unsubscribe
 		compareSubscription(); // unsubscribe
 	});
 </script>
@@ -270,4 +278,5 @@
 	ondrop={(features) => {
 		clippingPanel?.addImportedFeatures(features);
 	}}
+	onOmFile={loadLocalOmFile}
 />

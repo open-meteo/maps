@@ -11,11 +11,13 @@
 	interface Props {
 		/** Domain shown as the current one. */
 		selected: string | undefined;
+		/** Shown in place of the domain's name: a dropped file's. */
+		label?: string;
 		onSelect: (value: string) => void;
 		open?: boolean;
 	}
 
-	let { selected, onSelect, open = $bindable(false) }: Props = $props();
+	let { selected, label, onSelect, open = $bindable(false) }: Props = $props();
 
 	const selectedLabel = $derived(domainOptions.find(({ value }) => value === selected)?.label);
 
@@ -31,9 +33,10 @@
 			: ''}"
 		role="combobox"
 		aria-expanded={open}
+		title={label}
 	>
 		<div class="truncate">
-			{selectedLabel || 'Select a domain...'}
+			{label ?? (selectedLabel || 'Select a domain...')}
 		</div>
 		<ChevronsUpDownIcon class="size-4 shrink-0 opacity-50" />
 	</Popover.Trigger>

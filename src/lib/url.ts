@@ -28,6 +28,7 @@ import {
 	compareDomain,
 	compareSplit
 } from '#lib/stores/compare.js';
+import { epsMeta } from '#lib/stores/eps.js';
 import { type SelectedLocation, parseCoordinates, selectedLocation } from '#lib/stores/location.js';
 import { map as m } from '#lib/stores/map.js';
 import {
@@ -53,8 +54,10 @@ import {
 } from './clipping';
 import { BASE_URI, fmtModelRun, fmtSelectedTime, hashValue } from './helpers';
 import { clippingCountryCodes } from './stores/clipping';
+import { localOmFile } from './stores/local-file';
 import { omProtocolSettings } from './stores/om-protocol-settings';
 import { formatUTCDateTime, parseISOWithoutTimezone } from './time-format';
+import { findTimeStep } from './time-utils';
 
 import type { ChartSource, ChartState } from '#lib/chart-types.js';
 
@@ -302,18 +305,34 @@ const currentOmPath = (): OmPath | undefined => {
  * shared by all sources; variable and vector flags are per source. The path
  * is the main map's unless given (the compare map reads another domain).
  */
-export const getOmUrlForSource = (
-	source: ChartSource,
-	path: OmPath | undefined = currentOmPath()
-): string | undefined => {
-	if (!path) return undefined;
+export const getOmUrlForSource = (source: ChartSource, path?: OmPath): string | undefined => {
+	// A path that is given is the compare map's. A dropped file and the EPS
+	// siblings belong to the main map: the other half shows the compared model
+	// alone, so it reads no dropped file and leaves cross-domain sources out.
+	if (path && source.domain) return undefined;
+	// A cross-domain (EPS) source uses the sibling's own model run and clamps
+	// the time to its own steps; unavailable until its metadata has loaded.
+	const eps = source.domain ? get(epsMeta) : undefined;
+	if (source.domain && eps?.domain !== source.domain) return undefined;
+	// A dropped file has no EPS sibling to serve a cross-domain source from
+	const local = path ? undefined : get(localOmFile);
+	if (local && source.domain) return undefined;
 
-	let result = `${BASE_URI}/${path.domain}/${fmtModelRun(path.modelRun)}/${fmtSelectedTime(path.time)}.om`;
+	path ??= currentOmPath();
+	if (!path) return undefined;
+	const domain = eps?.domain ?? path.domain;
+	const modelRun = eps?.referenceTime ?? path.modelRun;
+	let selectedTime = path.time;
+	if (eps) selectedTime = (findTimeStep(selectedTime, eps.validTimes) as Date) ?? selectedTime;
+
+	let result = local
+		? local.baseUrl
+		: `${BASE_URI}/${domain}/${fmtModelRun(modelRun)}/${fmtSelectedTime(selectedTime)}.om`;
 	result += `?variable=${source.variable}`;
 	// A rate is the stored sum over the file's time step: the layer's rule
 	// needs the step length, which only the run's valid times give
 	if (variableUsesDeltaTime(source.variable)) {
-		const step = deltaTimeHoursAt(path.time, path.validTimes);
+		const step = deltaTimeHoursAt(selectedTime, path.validTimes);
 		if (step) result += `&delta_time_hours=${step}`;
 	}
 

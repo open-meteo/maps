@@ -6,6 +6,7 @@
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 
 	import { activeChart, addSource, isSingleVariableChart } from '#lib/stores/chart.js';
+	import { leaveLocalOmFile, localOmFile } from '#lib/stores/local-file.js';
 	import { desktop } from '#lib/stores/preferences.js';
 	import { metaJson } from '#lib/stores/time.js';
 	import {
@@ -97,7 +98,16 @@
 		<div
 			class="bg-glass/75 dark:bg-glass/75 shrink-0 overflow-hidden rounded shadow-md backdrop-blur-sm"
 		>
-			<DomainSelect selected={$domain} onSelect={(value) => ($domain = value)} bind:open={$dSO} />
+			<DomainSelect
+				selected={$domain}
+				label={$localOmFile?.name}
+				onSelect={(value) => {
+					// Same domain again: only a dropped file can be left that way
+					if ($localOmFile && value === $domain) leaveLocalOmFile();
+					else $domain = value;
+				}}
+				bind:open={$dSO}
+			/>
 		</div>
 
 		<div
