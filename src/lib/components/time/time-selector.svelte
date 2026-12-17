@@ -1,17 +1,24 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
+	import { SvelteMap } from 'svelte/reactivity';
+
 	import ChevronLeftIcon from '@lucide/svelte/icons/chevron-left';
 	import ChevronRightIcon from '@lucide/svelte/icons/chevron-right';
 
 	import { timeSelectorActions } from '#lib/stores/keyboard.js';
+	import { desktop } from '#lib/stores/preferences.js';
 	import { latest, metaJson, modelRun, modelRunLocked, now, time } from '#lib/stores/time.js';
 	import { selectedDomain } from '#lib/stores/variables.js';
 
+	import AnimateButton from '#lib/components/time/animate-button.svelte';
+	import CacheMeter from '#lib/components/time/cache-meter.svelte';
 	import ModelRunPicker from '#lib/components/time/model-run-picker.svelte';
 	import PrefetchButton from '#lib/components/time/prefetch-button.svelte';
 	import Timeline from '#lib/components/time/timeline.svelte';
 
-	import { MILLISECONDS_PER_WEEK } from '#lib/constants.js';
+	import { MILLISECONDS_PER_WEEK, SCRUB_FADE_MS } from '#lib/constants.js';
 	import { throttle } from '#lib/helpers.js';
+	import { getTimestepResidency, setRasterFadeMs } from '#lib/layers.js';
 	import { runHistory } from '#lib/model-runs.js';
 	import { formatUTCOffset } from '#lib/time-format.js';
 	import {
@@ -68,6 +75,32 @@
 
 	const utcOffset = $derived(`UTC${formatUTCOffset($now)}`);
 
+	// Cache residency per valid time: which steps sit decoded in RAM and which
+	// additionally have their texture in VRAM (tinted tick marks).
+	const residency = new SvelteMap<number, 'ram' | 'vram'>();
+	const pollResidency = () => {
+		if (validDates.length === 0) return;
+		const states = getTimestepResidency(validDates);
+		// Only changed entries are written: every write redraws its tick mark,
+		// and a wholesale rebuild would redraw them all once a second
+		for (let i = 0; i < steps.length; i++) {
+			const state = states[i];
+			if (state === 'none') {
+				if (residency.has(steps[i])) residency.delete(steps[i]);
+			} else if (residency.get(steps[i]) !== state) {
+				residency.set(steps[i], state);
+			}
+		}
+	};
+	onMount(() => {
+		pollResidency();
+		const timer = setInterval(pollResidency, 1000);
+		return () => clearInterval(timer);
+	});
+
+	// Snappier blends while the timeline is dragged; the default returns with the release
+	const onScrub = (active: boolean) => setRasterFadeMs(active ? SCRUB_FADE_MS : undefined);
+
 	const throttled = {
 		previousHour: throttle(() => stepTime(-1), 150),
 		nextHour: throttle(() => stepTime(1), 150),
@@ -88,6 +121,13 @@
 		return () => timeSelectorActions.set({});
 	});
 </script>
+
+<!-- Mounted once, in the run controls that show: the button owns the animation
+	loop and the meter polls the caches -->
+{#snippet playback()}
+	<AnimateButton />
+	<CacheMeter />
+{/snippet}
 
 <div
 	class="time-selector-container fixed inset-x-2 bottom-2 z-40 md:inset-x-auto md:bottom-5 md:left-1/2 md:w-[min(78vw,1100px)] md:-translate-x-1/2 {disabled
@@ -117,7 +157,9 @@
 				now={$now}
 				{disabled}
 				locked={$modelRunLocked}
+				{residency}
 				onselect={selectTime}
+				onscrub={onScrub}
 			/>
 
 			<button
@@ -135,6 +177,9 @@
 			>
 				<ModelRunPicker />
 				<div class="flex items-center gap-1.5 text-[10px] text-muted-foreground">
+					{#if desktop.current}
+						{@render playback()}
+					{/if}
 					<PrefetchButton />
 					<span class="tabular-nums">{utcOffset}</span>
 				</div>
@@ -145,6 +190,9 @@
 		<div class="flex h-6 items-center justify-between border-t border-foreground/10 px-2 md:hidden">
 			<ModelRunPicker />
 			<div class="flex items-center gap-1.5 text-[10px] text-muted-foreground">
+				{#if !desktop.current}
+					{@render playback()}
+				{/if}
 				<PrefetchButton />
 				<span class="tabular-nums">{utcOffset}</span>
 			</div>

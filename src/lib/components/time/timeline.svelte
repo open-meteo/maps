@@ -29,10 +29,15 @@
 		now: Date;
 		disabled: boolean;
 		locked: boolean;
+		/** Cache state of the run's steps, for tinted tick marks: decoded in RAM, or with a texture on the GPU. */
+		residency?: Map<number, 'ram' | 'vram'>;
 		onselect: (date: Date) => void;
+		/** The user starts (true) or ends (false) scrolling the track. */
+		onscrub?: (active: boolean) => void;
 	}
 
-	let { axis, value, steps, coverage, now, disabled, locked, onselect }: Props = $props();
+	let { axis, value, steps, coverage, now, disabled, locked, residency, onselect, onscrub }: Props =
+		$props();
 
 	let track: HTMLDivElement | undefined = $state();
 	let trackWidth = $state(0);
@@ -124,6 +129,14 @@
 			settleAttempts = 0;
 			scrollTo(time, !newAxis);
 		}
+	});
+
+	let scrubbing = false;
+	$effect(() => {
+		const active = preview !== undefined;
+		if (active === scrubbing) return;
+		scrubbing = active;
+		onscrub?.(active);
 	});
 
 	const commit = (time: number) => {
@@ -366,6 +379,21 @@
 								axis.pxPerHour}px; --offset: 0px;"
 						></div>
 					{/each}
+
+					<!-- Cached steps: amber when decoded in RAM, blue with their texture on the GPU -->
+					{#if residency}
+						{#each steps as step (step)}
+							{@const state = residency.get(step)}
+							{#if state}
+								<div
+									class="absolute bottom-2.5 h-2.5 w-px {state === 'vram'
+										? 'bg-blue-500'
+										: 'bg-amber-500'}"
+									style="left: {timeToX(axis, step)}px;"
+								></div>
+							{/if}
+						{/each}
+					{/if}
 
 					<!-- Now -->
 					{#if now.getTime() >= axis.start && now.getTime() <= axis.end}
