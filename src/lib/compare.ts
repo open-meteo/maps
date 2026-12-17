@@ -1,11 +1,13 @@
 /**
  * Compare mode: a second map, clipped to the right of a draggable divider,
  * shows the active chart for another domain. It follows the main map's
- * camera and takes no input itself, the basemap extras (hillshade, terrain) follow the preferences, and
- * the compare frame is rebuilt from the same chart whenever the main one is
- * (see changeOMfileURL), so every setting applies to both halves. The
- * compared domain is read from its own latest run at the valid time nearest
- * to the selected one: runs and time steps differ per model.
+ * camera and takes no input itself, the basemap extras (hillshade, terrain)
+ * follow the preferences, and the compare frame is rebuilt from the same
+ * chart whenever the main one is (see changeOMfileURL), so every setting
+ * applies to both halves, the renderer included: the compare map has its own
+ * GPU layers. The compared domain is read from its own latest run at the
+ * valid time nearest to the selected one: runs and time steps differ per
+ * model.
  */
 import { get } from 'svelte/store';
 
@@ -20,6 +22,7 @@ import { toast } from 'svelte-sonner';
 import { chartSources } from '#lib/stores/chart.js';
 import { compareDomain, compareLoading, compareMeta, compareTime } from '#lib/stores/compare.js';
 import { map as m } from '#lib/stores/map.js';
+import { gpuCacheMb, omProtocolSettings } from '#lib/stores/om-protocol-settings.js';
 import { preferences } from '#lib/stores/preferences.js';
 import { time } from '#lib/stores/time.js';
 import { availableVariablesFor } from '#lib/stores/variables.js';
@@ -28,12 +31,15 @@ import { variableLabel } from '#lib/components/selection/selection-utils.js';
 
 import { BEFORE_LAYER_RASTER, HILLSHADE_LAYER } from '#lib/constants.js';
 import { FrameManager } from '#lib/frame-manager.js';
+import { GpuRasterManager } from '#lib/gpu-raster-manager.js';
 import { BASE_URI } from '#lib/helpers.js';
 import {
 	SeamlessBorderOverlay,
 	activeOmUrlsOf,
-	buildChannels,
-	commitBarrier
+	buildRenderState,
+	followCompareRenderPaths,
+	onGpuFatalError,
+	showRenderState
 } from '#lib/layers.js';
 import { mirrorLocationMarker } from '#lib/location.js';
 import { addHillshadeLayer, addTerrainSource, getStyle } from '#lib/map-controls.js';
@@ -41,8 +47,17 @@ import { refreshPopup, setPopupCompareHost } from '#lib/popup.js';
 import { findTimeStep } from '#lib/time-utils.js';
 import { getOmUrlForSource } from '#lib/url.js';
 
+import type { CommitBarrier } from '#lib/commit-barrier.js';
+
 let compareMap: maplibregl.Map | undefined;
 let frameManager: FrameManager | undefined;
+let gpuRasters: GpuRasterManager | undefined;
+/** Renderer of the last shown render state, as on the main map (see showRenderState). */
+let shownRenderer: 'gpu' | 'cpu' | undefined;
+// The GPU rasters and the tile frame load independently: loading while either is
+let vectorLoading = false;
+let rasterLoading = false;
+const updateLoading = (): void => compareLoading.set(vectorLoading || rasterLoading);
 let seamlessBorders: SeamlessBorderOverlay | undefined;
 let unsyncCameras: (() => void) | undefined;
 let unmirrorTerraDraw: (() => void) | undefined;
@@ -134,8 +149,10 @@ const applyBasemapPreferences = (map: maplibregl.Map): void => {
 	const hasHillshade = !!map.getLayer(HILLSHADE_LAYER);
 	if (hillshade && !hasHillshade) {
 		addHillshadeLayer(map);
+		gpuRasters?.reanchor(BEFORE_LAYER_RASTER, HILLSHADE_LAYER);
 		frameManager?.reanchor(BEFORE_LAYER_RASTER, HILLSHADE_LAYER);
 	} else if (!hillshade && hasHillshade) {
+		gpuRasters?.reanchor(HILLSHADE_LAYER, BEFORE_LAYER_RASTER);
 		frameManager?.reanchor(HILLSHADE_LAYER, BEFORE_LAYER_RASTER);
 		map.removeLayer(HILLSHADE_LAYER);
 	}
@@ -146,26 +163,46 @@ const applyBasemapPreferences = (map: maplibregl.Map): void => {
 };
 
 /**
- * Once a style is in (load, style reload): the terrain sources and the frame
- * manager, since the previous style's sources and layers are gone.
+ * Once a style is in (load, style reload): the terrain sources and the two
+ * render paths (see addOmFileLayers), since the previous style's sources and
+ * layers are gone.
  */
 const setUpStyle = (): void => {
 	const map = compareMap;
 	if (!map) return;
 	addTerrainSource(map);
 	addTerrainSource(map, 'terrainSource2');
+	const onError = () =>
+		toast.error('Could not load the compared weather data for this view.', {
+			id: 'compare-data-error'
+		});
 	frameManager?.destroy();
 	frameManager = new FrameManager(map, {
 		crossFadeMs: 250,
 		retainMax: 3,
-		barrier: commitBarrier,
-		onLoadingChange: (isLoading) => compareLoading.set(isLoading),
+		onLoadingChange: (isLoading) => {
+			vectorLoading = isLoading;
+			updateLoading();
+		},
 		onCommit: () => refreshPopup(),
-		onError: () =>
-			toast.error('Could not load the compared weather data for this view.', {
-				id: 'compare-data-error'
-			})
+		onError
 	});
+	gpuRasters?.destroy();
+	// Its own GL context, and with it its own texture cache of this budget
+	gpuRasters = new GpuRasterManager(map, {
+		settings: get(omProtocolSettings),
+		textureCacheMb: get(gpuCacheMb),
+		settlesWith: get(m),
+		onLoadingChange: (isLoading) => {
+			rasterLoading = isLoading;
+			updateLoading();
+		},
+		onShown: () => refreshPopup(),
+		onError,
+		onFatalError: onGpuFatalError
+	});
+	shownRenderer = undefined;
+	followCompareRenderPaths(gpuRasters, frameManager);
 	seamlessBorders = new SeamlessBorderOverlay(map);
 	applyBasemapPreferences(map);
 	compareStyleReady = true;
@@ -202,7 +239,7 @@ export const createCompareMap = async (container: HTMLElement): Promise<void> =>
 	map.on('load', () => {
 		setUpStyle();
 		// On this half the popup reads this map's frame
-		setPopupCompareHost({ map, urls: () => activeOmUrlsOf(frameManager) });
+		setPopupCompareHost({ map, urls: () => activeOmUrlsOf(frameManager, gpuRasters) });
 	});
 };
 
@@ -233,6 +270,10 @@ export const destroyCompareMap = (): void => {
 	unfollowPreferences = undefined;
 	frameManager?.destroy();
 	frameManager = undefined;
+	gpuRasters?.destroy();
+	gpuRasters = undefined;
+	followCompareRenderPaths();
+	vectorLoading = rasterLoading = false;
 	seamlessBorders = undefined;
 	setPopupCompareHost(undefined);
 	compareMap?.remove();
@@ -294,18 +335,23 @@ const warnMissingVariables = (domainValue: string, missing: string[]): void => {
 };
 
 /**
- * Show the active chart on the compare map at the compared run's valid time
- * nearest to the selected one. Sources the domain does not serve are left
- * out (the main map keeps showing them); with none left the frame is empty.
+ * The active chart for the compare map at the compared run's valid time
+ * nearest to the selected one, as a function that shows it. Sources the
+ * domain does not serve are left out (the main map keeps showing them); with
+ * none left the frame is empty. Undefined while there is nothing to show (no
+ * compare map, metadata pending). A `barrier` shared with the main map's
+ * render state makes both maps switch in the same frame.
  */
-export const showCompareFrame = (): void => {
+export const prepareCompareFrame = (): ((barrier?: CommitBarrier) => void) | undefined => {
 	const domainValue = get(compareDomain);
 	const meta = get(compareMeta);
-	if (!frameManager || !domainValue || !meta) return;
+	const frames = frameManager;
+	const rasters = gpuRasters;
+	if (!frames || !rasters || !domainValue || !meta) return undefined;
 
 	const validTimes = meta.valid_times.map((validTime) => new Date(validTime));
 	const nearest = findTimeStep(get(time), validTimes) ?? validTimes[0];
-	if (!nearest) return;
+	if (!nearest) return undefined;
 	compareTime.set(new Date(nearest));
 
 	const available = availableVariablesFor(meta);
@@ -322,10 +368,16 @@ export const showCompareFrame = (): void => {
 		time: nearest,
 		validTimes: meta.valid_times
 	};
-	const channels = buildChannels(sources, (source) => getOmUrlForSource(source, path));
-	if (channels) frameManager.show(channels);
+	const renderState = buildRenderState(sources, (source) => getOmUrlForSource(source, path));
 	updateCompareBorders();
+	if (!renderState) return undefined;
+	return (barrier) => {
+		shownRenderer = showRenderState(renderState, rasters, frames, shownRenderer, barrier);
+	};
 };
+
+/** Show the compare frame on its own, for changes only this half sees (its domain, its metadata). */
+export const showCompareFrame = (): void => prepareCompareFrame()?.();
 
 /** The compare map's seamless borders for the compared domain at its shown time. */
 export const updateCompareBorders = (): void => {

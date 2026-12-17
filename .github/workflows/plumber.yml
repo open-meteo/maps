@@ -69,7 +69,7 @@ jobs:
           # credential left behind in the checkout.
           persist-credentials: false
       - name: Scan and push the report
-        uses: getplumber/plumber@ec8cb3a7edd6a324b33e85109b627b2df6023d94 # v0.7.23
+        uses: getplumber/plumber@45d0888f0d89a86373de6bbf4958aa7010b7e8ca # v0.7.32
         with:
           score-push: true
           score-endpoint: https://app.getplumber.tech/ingest
@@ -90,4 +90,4 @@ jobs:
           # it arrives, and red the day the score drops below where it started.
           # Raise it as the score goes up. Nothing lowers it, and a gate you have
           # edited yourself is left exactly as you wrote it.
-          soft-fail: true
+          min-points: 65

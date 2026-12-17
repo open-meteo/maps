@@ -3,6 +3,7 @@
  * FrameManager channels that render it. All inputs (urls, styles, dark mode,
  * insertion points) are explicit parameters — no store reads at add time.
  */
+import { BARB_LINE_WIDTH } from '#lib/arrow-legend.js';
 import {
 	buildArrowColorExpr,
 	buildArrowWidthExpr,
@@ -56,14 +57,6 @@ export const rasterChannel = (
 	]
 });
 
-/**
- * Barbs are drawn at one thin, even weight instead of the arrows' width ramp:
- * the shape already carries the speed, and it is the thin line that keeps the
- * individual barbs apart at map scale. The colour still follows the speed, on
- * the shallower ramp in `buildBarbColorExpr`.
- */
-export const BARB_LINE_WIDTH = 1.3;
-
 export interface VectorChannelOptions {
 	contours: boolean;
 	arrows: boolean;
@@ -76,6 +69,11 @@ export interface VectorChannelOptions {
 	lineWidth?: number;
 	/** Rendered inside the raster stack (see ChartSource.inlineVectors). */
 	inline?: boolean;
+	/**
+	 * Draw the contour line layer. False when the GPU layer renders the lines
+	 * in-shader and this channel only contributes the labels. Default true.
+	 */
+	contourLines?: boolean;
 }
 
 /** Scale a numeric width expression by a factor. */
@@ -85,7 +83,7 @@ const scaleWidth = (
 ): maplibregl.ExpressionSpecification => (factor === 1 ? expr : ['*', factor, expr]);
 
 export const vectorChannel = (
-	variable: string,
+	sourceKey: string,
 	url: string,
 	options: VectorChannelOptions
 ): FrameChannel => {
@@ -179,7 +177,9 @@ export const vectorChannel = (
 		});
 	}
 
-	if (contours) {
+	// The line layer is skipped when the GPU renders the isolines in-shader;
+	// the tiles then only feed the label layer below.
+	if (contours && (options.contourLines ?? true)) {
 		layers.push({
 			id: 'contours',
 			opacityProp: 'line-opacity',
@@ -203,6 +203,8 @@ export const vectorChannel = (
 				);
 			}
 		});
+	}
+	if (contours) {
 		layers.push({
 			id: 'contour-labels',
 			opacityProp: 'text-opacity',
@@ -248,7 +250,7 @@ export const vectorChannel = (
 	return {
 		// Line width, arrow shape and stack placement are part of the identity,
 		// like raster opacity
-		key: `${variable}:vector:${lineWidth}:${arrowStyle}${options.inline ? ':inline' : ''}`,
+		key: `${sourceKey}:vector:${lineWidth}:${arrowStyle}${options.inline ? ':inline' : ''}${(options.contourLines ?? true) ? '' : ':nolines'}`,
 		url,
 		sourceSpec: { type: 'vector', url },
 		layers
