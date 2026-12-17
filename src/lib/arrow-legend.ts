@@ -13,7 +13,9 @@ import {
 import { SHAPE_UNITS } from '#lib/arrow-shapes.js';
 import { BARB_OPACITY_RANGE, arrowLevelFor, defaultArrowStyle } from '#lib/chart-styles.js';
 import { alphaOfCssColor, rescaleInto } from '#lib/color.js';
-import { BARB_LINE_WIDTH } from '#lib/om-layer-defs.js';
+
+/** Barbs are drawn at one weight, arrows follow the style's width ramp. */
+export const BARB_LINE_WIDTH = 1.3;
 
 /**
  * On-screen size of one lattice cell at an integer zoom, which is the size a

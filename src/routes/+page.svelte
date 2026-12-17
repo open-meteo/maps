@@ -9,6 +9,7 @@
 
 	import { activeChart } from '#lib/stores/chart.js';
 	import { compareDomain, compareLoading } from '#lib/stores/compare.js';
+	import { epsMeta } from '#lib/stores/eps.js';
 	import { map } from '#lib/stores/map.js';
 	import { initStoredState, loading, url } from '#lib/stores/preferences.js';
 	import { installRequestCounter } from '#lib/stores/request-counter.js';
@@ -139,6 +140,13 @@
 			postEmbedderReady();
 			mapReady = true;
 		});
+
+		// After a WebGL context loss (background tab, GPU reset) MapLibre restores
+		// its style but drops custom layers; rebuilding the layer managers once
+		// the restored style has loaded brings the GPU layers back.
+		$map.on('webglcontextrestored', () => {
+			$map.once('style.load', () => addOmFileLayers());
+		});
 	});
 
 	let getInitialMetaDataPromise: Promise<void> | undefined;
@@ -192,6 +200,11 @@
 		changeOMfileURL();
 	});
 
+	// An EPS chart source can only render once the sibling's metadata has loaded.
+	const epsSubscription = epsMeta.subscribe((meta) => {
+		if (meta) changeOMfileURL();
+	});
+
 	// Undefined only before the subscription's initial synchronous call, which
 	// reflects the stored or URL-parsed state and must not toast or touch the URL
 	let lastCompareDomain: string | null | undefined;
@@ -218,6 +231,7 @@
 		}
 		domainSubscription(); // unsubscribe
 		chartSubscription(); // unsubscribe
+		epsSubscription(); // unsubscribe
 		compareSubscription(); // unsubscribe
 	});
 </script>
