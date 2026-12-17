@@ -2,9 +2,6 @@ import { tick } from 'svelte';
 import { get } from 'svelte/store';
 
 import {
-	type ArrowStyle,
-	DEFAULT_ARROW_STYLE,
-	VALID_ARROW_STYLES,
 	defaultOmProtocolSettings,
 	deltaTimeHoursAt,
 	domainOptions,
@@ -28,20 +25,28 @@ import {
 	compareDomain,
 	compareSplit
 } from '#lib/stores/compare.js';
+import { epsMeta } from '#lib/stores/eps.js';
 import { type SelectedLocation, parseCoordinates, selectedLocation } from '#lib/stores/location.js';
 import { map as m } from '#lib/stores/map.js';
 import {
+	DEFAULT_RENDERER,
 	type Preferences,
 	colorBlend as cB,
 	completeDefaultValues,
 	interpolation as iP,
 	preferences as p,
+	renderer as rD,
 	tileSize as tS,
 	url as u
 } from '#lib/stores/preferences.js';
 import { modelRun as mR, modelRunLocked as mRL, metaJson, time } from '#lib/stores/time.js';
 import { domain as d, isKnownDomain, variable as v } from '#lib/stores/variables.js';
-import { vectorOptions as vO } from '#lib/stores/vector.js';
+import {
+	VALID_WIND_STYLES,
+	type WindStyle,
+	defaultVectorOptions,
+	vectorOptions as vO
+} from '#lib/stores/vector.js';
 
 import { parseSources, serializeSources } from '#lib/chart-encoding.js';
 import { getChartPreset } from '#lib/chart-presets.js';
@@ -55,6 +60,7 @@ import { BASE_URI, fmtModelRun, fmtSelectedTime, hashValue } from './helpers';
 import { clippingCountryCodes } from './stores/clipping';
 import { omProtocolSettings } from './stores/om-protocol-settings';
 import { formatUTCDateTime, parseISOWithoutTimezone } from './time-format';
+import { findTimeStep } from './time-utils';
 
 import type { ChartSource, ChartState } from '#lib/chart-types.js';
 
@@ -157,6 +163,13 @@ export const urlParamsToPreferences = () => {
 	syncBoolParam('hillshade', 'hillshade', false);
 	syncBoolParam('clip_water', 'clipWater', false);
 
+	const rendererRaw = params.get('renderer');
+	if (rendererRaw === 'auto' || rendererRaw === 'gpu' || rendererRaw === 'cpu') {
+		rD.set(rendererRaw);
+	} else if (get(rD) !== DEFAULT_RENDERER) {
+		url.searchParams.set('renderer', get(rD));
+	}
+
 	const domain = params.get('domain');
 	if (domain && isKnownDomain(domain)) {
 		d.set(domain);
@@ -206,11 +219,16 @@ export const urlParamsToPreferences = () => {
 
 	const arrowStyleRaw = params.get('arrow_style');
 	if (arrowStyleRaw !== null) {
-		if (VALID_ARROW_STYLES.includes(arrowStyleRaw as ArrowStyle)) {
-			vectorOptions.arrowStyle = arrowStyleRaw as ArrowStyle;
+		if (VALID_WIND_STYLES.includes(arrowStyleRaw as WindStyle)) {
+			vectorOptions.arrowStyle = arrowStyleRaw as WindStyle;
 		}
-	} else if (vectorOptions.arrowStyle !== DEFAULT_ARROW_STYLE) {
+	} else if (vectorOptions.arrowStyle !== defaultVectorOptions.arrowStyle) {
 		url.searchParams.set('arrow_style', vectorOptions.arrowStyle);
+	}
+	// The animated flow only exists on the GPU path (see renderer-settings).
+	if (get(rD) === 'cpu' && vectorOptions.arrowStyle === 'particles') {
+		vectorOptions.arrowStyle = 'arrow';
+		url.searchParams.set('arrow_style', 'arrow');
 	}
 
 	// Contours travel in the chart's `sources` param. Older links carried them
@@ -305,18 +323,29 @@ const currentOmPath = (): OmPath | undefined => {
  * shared by all sources; variable and vector flags are per source. The path
  * is the main map's unless given (the compare map reads another domain).
  */
-export const getOmUrlForSource = (
-	source: ChartSource,
-	path: OmPath | undefined = currentOmPath()
-): string | undefined => {
-	if (!path) return undefined;
+export const getOmUrlForSource = (source: ChartSource, path?: OmPath): string | undefined => {
+	// A path that is given is the compare map's. The EPS siblings belong to the
+	// main model, so the other half leaves cross-domain sources out.
+	if (path && source.domain) return undefined;
+	// A cross-domain (EPS) source uses the sibling's own model run and clamps
+	// the time to its own steps; unavailable until its metadata has loaded.
+	const eps = source.domain ? get(epsMeta) : undefined;
+	if (source.domain && eps?.domain !== source.domain) return undefined;
 
-	let result = `${BASE_URI}/${path.domain}/${fmtModelRun(path.modelRun)}/${fmtSelectedTime(path.time)}.om`;
+	path ??= currentOmPath();
+	if (!path) return undefined;
+	const domain = eps?.domain ?? path.domain;
+	const base = `${BASE_URI}/${domain}`;
+	const modelRun = eps?.referenceTime ?? path.modelRun;
+	let selectedTime = path.time;
+	if (eps) selectedTime = (findTimeStep(selectedTime, eps.validTimes) as Date) ?? selectedTime;
+
+	let result = `${base}/${fmtModelRun(modelRun)}/${fmtSelectedTime(selectedTime)}.om`;
 	result += `?variable=${source.variable}`;
 	// A rate is the stored sum over the file's time step: the layer's rule
 	// needs the step length, which only the run's valid times give
 	if (variableUsesDeltaTime(source.variable)) {
-		const step = deltaTimeHoursAt(path.time, path.validTimes);
+		const step = deltaTimeHoursAt(selectedTime, path.validTimes);
 		if (step) result += `&delta_time_hours=${step}`;
 	}
 
@@ -325,7 +354,10 @@ export const getOmUrlForSource = (
 	if (vectorOptions.grid) result += '&grid=true';
 	if (source.arrows) {
 		result += '&arrows=true';
-		if (vectorOptions.arrowStyle !== 'arrow') result += `&arrow_style=${vectorOptions.arrowStyle}`;
+		// 'particles' is a maps-only style (the GPU particle pass); the om URL
+		// grammar only knows the icon alphabets, so it falls back to arrows.
+		const omArrowStyle = vectorOptions.arrowStyle === 'barb' ? 'barb' : 'arrow';
+		if (omArrowStyle !== 'arrow') result += `&arrow_style=${omArrowStyle}`;
 	}
 	if (source.contours) result += '&contours=true';
 	if (source.contours && source.contourInterval !== undefined)

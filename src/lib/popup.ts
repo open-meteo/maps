@@ -28,6 +28,7 @@ import { omProtocolSettings } from '#lib/stores/om-protocol-settings.js';
 import { convertValue, getDisplayUnit, unitPreferences } from '#lib/stores/units.js';
 import { selectedDomain } from '#lib/stores/variables.js';
 
+import { sourceKey } from './chart-encoding';
 import { defaultArrowStyle } from './chart-styles';
 import { textWhite } from './helpers';
 import { getActiveOmUrls } from './layers';
@@ -444,14 +445,16 @@ const adjustStemForExtras = (): void => {
  */
 const updateExtraSources = async (
 	coordinates: maplibregl.LngLat,
-	primaryVariable: string,
+	primaryKey: string,
 	seq: number
 ): Promise<void> => {
 	if (!extrasDiv) return;
 
+	// Keyed, not by variable: a same-variable source from another domain (EPS)
+	// is a source of its own and still counts as extra.
 	const urls = activeUrls();
 	const extras = get(chartSources).filter(
-		(source) => source.variable !== primaryVariable && urls.has(source.variable)
+		(source) => sourceKey(source) !== primaryKey && urls.has(sourceKey(source))
 	);
 
 	if (!extras.length) {
@@ -472,7 +475,7 @@ const updateExtraSources = async (
 				const { value } = await getValueFromLatLong(
 					coordinates.lat,
 					coordinates.lng,
-					urls.get(source.variable) as string,
+					urls.get(sourceKey(source)) as string,
 					zoom
 				);
 				const colorScale = getColorScale(
@@ -534,10 +537,11 @@ const updatePopupContent = async (coordinates: maplibregl.LngLat): Promise<void>
 	const elevation = map?.queryTerrainElevation(coordinates);
 	const hasElevation = typeof elevation === 'number' && isFinite(elevation);
 
-	// The primary source, not the `variable` store: the branch below needs its
-	// layer toggles, not just its variable name
+	// The primary source, not the `variable` store: an EPS source keeps its
+	// domain, and its data is keyed `variable@domain`
 	const primary = pickPrimarySource(get(activeChart));
-	const activeUrl = activeUrls().get(primary.variable);
+	const primaryKey = sourceKey(primary);
+	const activeUrl = activeUrls().get(primaryKey);
 	if (!activeUrl) {
 		// A primary that draws something is merely still loading; the commit
 		// callback refreshes once its layer is up. One drawing nothing means the
@@ -551,7 +555,7 @@ const updatePopupContent = async (coordinates: maplibregl.LngLat): Promise<void>
 		unitSpan.innerText = '';
 		elevationSpan.innerText = hasElevation ? `${Math.round(elevation)}m` : '';
 		elevationSpan.style.color = '';
-		await updateExtraSources(coordinates, primary.variable, seq);
+		await updateExtraSources(coordinates, primaryKey, seq);
 		return;
 	}
 
@@ -564,7 +568,7 @@ const updatePopupContent = async (coordinates: maplibregl.LngLat): Promise<void>
 		get(preferences).popupGridCell
 			? getCellFromLatLong(coordinates.lat, coordinates.lng, activeUrl, zoom)
 			: undefined,
-		updateExtraSources(coordinates, primary.variable, seq)
+		updateExtraSources(coordinates, primaryKey, seq)
 	]);
 	if (seq !== popupUpdateSeq) return;
 
