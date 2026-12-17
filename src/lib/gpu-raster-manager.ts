@@ -456,8 +456,13 @@ export class GpuRasterManager {
 	getTimestepResidency(times: Date[]): ('none' | 'ram' | 'vram')[] {
 		const slot = [...this.slots.entries()].find(([key, s]) => !key.includes(':') && s.url)?.[1];
 		if (!slot) return times.map(() => 'none');
+		// An archive's URL names a GRIB index, not a valid-time file: it cannot
+		// be re-pointed at another step, and unchanged it would report every
+		// step as resident.
+		const validTimeFile = /\d{4}-\d{2}-\d{2}T\d{4}\.om/;
+		if (!validTimeFile.test(slot.url)) return times.map(() => 'none');
 		return times.map((time) => {
-			const url = slot.url.replace(/\d{4}-\d{2}-\d{2}T\d{4}\.om/, `${fmtSelectedTime(time)}.om`);
+			const url = slot.url.replace(validTimeFile, `${fmtSelectedTime(time)}.om`);
 			// Texture labels outlive the small decoded-RAM state cache, so VRAM
 			// residency is checked first and independently.
 			if (slot.layer.hasTextureForUrl(url)) return 'vram';
