@@ -12,6 +12,7 @@ import {
 	DEFAULT_GPU_CACHE_MB,
 	HTTP_OVERHEAD_BYTES
 } from '#lib/constants.js';
+import { domainOptions } from '#lib/domains.js';
 
 import { chartSources } from './chart';
 import { compareDomain } from './compare';
@@ -65,6 +66,7 @@ const blockCache = createBlockCache();
 export const omProtocolSettings: Writable<OmProtocolSettings> = writable({
 	...defaultOmProtocolSettings,
 	// static
+	domainOptions,
 	fileReaderConfig: { useSAB: true, cache: blockCache },
 	// dynamic (can be changed during runtime)
 	colorScales: {
