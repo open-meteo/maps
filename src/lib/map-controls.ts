@@ -19,7 +19,7 @@ import { GlobeButton } from '#lib/components/buttons/index.js';
 import { BEFORE_LAYER_RASTER, HILLSHADE_LAYER } from '#lib/constants.js';
 
 import { reloadCompareStyle } from './compare';
-import { addOmFileLayers } from './layers';
+import { addOmFileLayers, changeOMfileURL } from './layers';
 import { LOCATION_ZOOM, clearLocation } from './location';
 import { registerOmProtocol } from './om-adapter';
 import { updateUrl } from './url';
@@ -181,6 +181,8 @@ export const terrainHandler = () => {
 	preferences.terrain = !preferences.terrain;
 	p.set(preferences);
 	updateUrl('terrain', String(preferences.terrain), String(defaultPreferences.terrain));
+	// The GPU layers only draw on the flat map: the render path follows
+	changeOMfileURL();
 };
 
 export const globeHandler = () => {
@@ -189,6 +191,8 @@ export const globeHandler = () => {
 	p.set(preferences);
 	get(m)?.setProjection(preferences.globe ? 'globe' : 'mercator');
 	updateUrl('globe', String(preferences.globe), String(defaultPreferences.globe));
+	// The GPU layers only draw on the flat map: the render path follows
+	changeOMfileURL();
 };
 
 export const reloadStyles = () => {
