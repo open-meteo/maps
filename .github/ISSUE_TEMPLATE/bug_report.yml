@@ -1,0 +1,50 @@
+name: Bug report
+description: Something on maps.open-meteo.com is broken, looks wrong or shows an error.
+labels: [bug]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what did you see instead?
+    validations:
+      required: true
+  - type: input
+    id: page
+    attributes:
+      label: Page address
+      description: Copy it from the address bar. It carries the weather model, the variable, the time, the map position and most settings, which is most of what is needed to reproduce the problem.
+      placeholder: https://maps.open-meteo.com/?domain=dwd_icon_d2&variable=temperature_2m
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where does the problem show?
+      description: The weather on the map is drawn by the weather-map-layer library, everything around it by this app. A problem in the drawing is usually fixed in the library, and the issue is moved there when needed.
+      options:
+        - In the app around the map (menus, settings, time selector, search, popup, keyboard, page address)
+        - In the weather drawn on the map (colours, arrows, contour lines, particles, missing or misplaced data)
+        - Not sure
+    validations:
+      required: true
+  - type: dropdown
+    id: renderer
+    attributes:
+      label: Does it also happen with the other renderer?
+      description: Switch between GPU and CPU under "Rendering" in the settings and look again. A problem that shows with only one of them is most likely in the weather layer, not in the app.
+      options:
+        - Yes, with GPU and with CPU
+        - Only with GPU
+        - Only with CPU
+        - Did not check
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and device
+      placeholder: Firefox 146 on Android, Safari on an iPhone 16, Chrome on Windows 11
+  - type: textarea
+    id: details
+    attributes:
+      label: Screenshots and details
+      description: A screenshot helps a lot. If the browser console shows errors, paste them here.

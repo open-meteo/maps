@@ -1,0 +1,6 @@
+# The blank form stays available: not everything is a bug or a feature.
+blank_issues_enabled: true
+contact_links:
+  - name: Weather layer library
+    url: https://github.com/open-meteo/weather-map-layer/issues/new/choose
+    about: You use @openmeteo/weather-map-layer in a map of your own, or the problem is in how the weather is drawn and not in this app? Report it in the library's repository.

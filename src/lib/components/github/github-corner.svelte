@@ -1,7 +1,7 @@
 <a
-	href="https://github.com/open-meteo/maps"
+	href="https://github.com/open-meteo/maps/issues/new/choose"
 	class="github-corner"
-	aria-label="View source on GitHub"
+	aria-label="Report a problem or request a feature on GitHub"
 	><div class="github-corner-blur" aria-hidden="true"></div>
 	<svg width="50" height="50" viewBox="0 0 250 250" class="github-corner-svg" aria-hidden="true"
 		><path d="M0,0 L115,115 L130,115 L142,142 L250,250 L250,0 Z" /><path
