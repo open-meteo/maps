@@ -83,7 +83,7 @@ export const DEFAULT_INTERPOLATION = 'linear' as const;
 export const DEFAULT_COLOR_BLEND = false;
 
 // Cache defaults (in KB and MB for UI display)
-export const DEFAULT_CACHE_BLOCK_SIZE_KB = 64;
+export const DEFAULT_CACHE_BLOCK_SIZE_KB = 32;
 export const DEFAULT_CACHE_MAX_BYTES_MB = 400;
 
 // Measured HTTP/2 overhead per range request (~1342 bytes: HPACK headers + framing).
