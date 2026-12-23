@@ -276,12 +276,10 @@ export const urlParamsToPreferences = () => {
 		applyPreset(chartPresetFromUrl.id);
 	} else {
 		const variableRaw = params.get('variable');
-		if (variableRaw && variableRaw !== RAIN_SNOW) {
+		if (variableRaw) {
 			// Explicit variable param means plain mode, also when a custom chart
 			// was persisted (its URL form is the `sources` param instead)
 			setPlainVariable(variableRaw);
-		} else if (get(v) === RAIN_SNOW && get(activeChart).presetId === RAIN_SNOW) {
-			applyPreset(RAIN_SNOW);
 		} else if (plainChart && !isDefaultsPlainChart(get(activeChart))) {
 			// The link's vector params changed what the plain chart is built from
 			setPlainVariable(get(v));
@@ -446,22 +444,19 @@ export const syncLocationToUrl = async (location: SelectedLocation | undefined):
  * anything else the explicit `sources` encoding.
  */
 const setChartParams = (url: URL, chart: ChartState) => {
-	const params = url.searchParams;
-	params.delete('chart');
-	params.delete('sources');
-	params.delete('variable');
+	url.searchParams.delete('chart');
+	url.searchParams.delete('sources');
+	url.searchParams.delete('variable');
 
-	if (
-		chart.sources[0].variable !== RAIN_SNOW &&
-		isDefaultsPlainChart(chart) &&
-		!chart.sources[0].contours
-	) {
+	if (isDefaultsPlainChart(chart) && !chart.sources[0].contours) {
 		const variable = chart.sources[0].variable;
-		if (variable !== completeDefaultValues.variable) params.set('variable', variable);
+		if (variable !== completeDefaultValues.variable) {
+			url.searchParams.set('variable', variable);
+		}
 	} else if (chart.presetId) {
-		params.set('chart', chart.presetId);
+		url.searchParams.set('chart', chart.presetId);
 	} else {
-		params.set('sources', serializeSources(chart.sources));
+		url.searchParams.set('sources', serializeSources(chart.sources));
 	}
 };
 

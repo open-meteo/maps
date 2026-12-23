@@ -60,6 +60,7 @@ export const shadeSnow = (
 		const dotY = (row % spacing) - spacing / 2;
 		for (let col = 0; col < size; col++) {
 			const offset = (row * size + col) * 4;
+			if (!rgba[offset + 3]) continue;
 			const phase = phaseAt(col, row);
 			if (phase === 'transition') {
 				// A light wash also identifies narrow areas between dots.
@@ -78,7 +79,7 @@ export const shadeSnow = (
 			const weakPrecipitation = rgba[offset + 3] < 128;
 			if (!(regional || stroke || outline || weakPrecipitation)) continue;
 
-			if (weakPrecipitation) paintOver(rgba, offset, ICE, rgba[offset + 3] === 0 ? 0.44 : 0.22);
+			if (weakPrecipitation) paintOver(rgba, offset, ICE, 0.22);
 			else if (regional) paintOver(rgba, offset, ICE, 0.12);
 
 			if (!(stroke || outline) || (regional && !hasContinuousSnow(col, row, phaseAt))) continue;

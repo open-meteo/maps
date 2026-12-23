@@ -1,4 +1,4 @@
-import { GridFactory } from '@openmeteo/weather-map-layer';
+import { GridFactory, domainOptions } from '@openmeteo/weather-map-layer';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -12,6 +12,7 @@ import {
 	tilePoint
 } from '#lib/precipitation-phase/model.js';
 import { PHASE_CONTOUR_HALO, tracePhaseBoundary } from '#lib/precipitation-phase/phase-contour.js';
+import { tileSampler } from '#lib/precipitation-phase/projected-sampling.js';
 import { weatherRanges } from '#lib/precipitation-phase/protocol.js';
 import { phaseTileHalo, shadeSnow } from '#lib/precipitation-phase/snow-pattern.js';
 
@@ -55,6 +56,35 @@ describe('terrain precipitation phase', () => {
 			}
 		}
 	);
+
+	it('matches the CH1 grid across timesteps, missing values and tile edges', () => {
+		const domain = domainOptions.find((d) => d.value === 'meteoswiss_icon_ch1')!;
+		const { tile } = tilePoint(46.84, 9.28, 11);
+		const { x, y, z } = tile;
+		const offsets = [-0.5, 0.5, 127.5, 255.5, 511.5, 512.5];
+		const lons = Float64Array.from(offsets, (px) => longitudeAt(x + px / 512, z));
+		const lats = Float64Array.from(offsets, (py) => latitudeAt(y + py / 512, z));
+		const ranges = weatherRanges(
+			domain.grid,
+			[lons[0], lats.at(-1)!, lons.at(-1)!, lats[0]],
+			'linear'
+		);
+		const grid = GridFactory.create(domain.grid, ranges);
+		const length = ranges.reduce((n, r) => n * (r.end - r.start), 1);
+		for (const step of [0, 1]) {
+			const sample = tileSampler({ domain, ranges }, tile, 'linear', lons, lats);
+			const values = Float32Array.from({ length }, (_, i) =>
+				step && i % 5 === 0 ? NaN : Math.sin(i + step) * 1500
+			);
+			let pixel = 0;
+			for (const lat of lats)
+				for (const lon of lons) {
+					expect(sample(values, pixel++, lat, lon)).toBe(
+						grid.getInterpolatedValue(values, lat, lon, 'linear')
+					);
+				}
+		}
+	});
 
 	it('decodes fractional and below-sea-level elevations', () => {
 		expect(decodeTerrarium(128, 10, 128)).toBe(10.5);
@@ -106,19 +136,22 @@ describe('terrain precipitation phase', () => {
 		expect(red(48, center)).toBe(40);
 	});
 
-	it('uses a tint for short regional patches and keeps long stripes visible over trace snow', () => {
+	it('tints short regional patches and hatches longer ones only on visible precipitation', () => {
 		const size = 64;
 		const colors = new Uint8ClampedArray(size * size * 4);
+		for (let i = 3; i < colors.length; i += 4) colors[i] = 102;
+		colors[(16 * size + 47) * 4 + 3] = 0;
 		shadeSnow(colors, size, 5, (x, y) =>
 			(x >= 32 && x <= 60) || (x >= 13 && x <= 16 && y >= 16 && y <= 20) ? 'snow' : 'rain'
 		);
 		const pixel = (x: number, y: number) =>
 			Array.from(colors.slice((y * size + x) * 4, (y * size + x + 1) * 4));
-		expect(pixel(16, 16)).toEqual([113, 159, 202, 112]);
+		expect(pixel(16, 16)).toEqual([47, 66, 84, 136]);
 		expect(pixel(48, 16)[0]).toBeGreaterThan(245);
 		expect(pixel(49, 16)).toEqual(pixel(48, 16));
-		expect(pixel(32, 16)).toEqual([113, 159, 202, 112]);
-		expect(pixel(20, 12)).toEqual([0, 0, 0, 0]);
+		expect(pixel(32, 16)).toEqual([47, 66, 84, 136]);
+		expect(pixel(47, 16)).toEqual([0, 0, 0, 0]);
+		expect(pixel(20, 12)).toEqual([0, 0, 0, 102]);
 		expect(phaseTileHalo(5, true, true)).toBe(8);
 		expect(phaseTileHalo(8, true, true)).toBe(PHASE_CONTOUR_HALO);
 	});

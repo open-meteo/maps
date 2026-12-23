@@ -536,10 +536,9 @@ const getExtraLines = async (
 	return lines.flat();
 };
 
-// Monotonic token: only the latest updatePopupContent call may write the DOM,
-// so a slow earlier lookup cannot overwrite a newer position's values.
-let popupUpdateSeq = 0;
-let phaseLookup: AbortController | undefined;
+// A new position or a closed popup cancels phase reads and invalidates
+// outstanding lookups from sources that don't support cancellation.
+let popupLookup: AbortController | undefined;
 
 interface PopupSample {
 	value: number;
@@ -576,7 +575,7 @@ const getPopupSample = async (
 
 /** Fade out the cell outline and drop lookups in flight, which would draw it back. */
 const clearPopupCell = (): void => {
-	popupUpdateSeq++;
+	popupLookup?.abort();
 	showPopupCell(undefined);
 };
 
@@ -584,13 +583,12 @@ const clearPopupCell = (): void => {
 const updatePopupContent = async (coordinates: maplibregl.LngLat): Promise<void> => {
 	if (!el || !contentDiv || !valueSpan || !unitSpan || !elevationSpan) return;
 
-	const seq = ++popupUpdateSeq;
 	// Where the marker is drawn: its own position names the world copy it is on
 	popupMap = hostAt(get(p)?.getLngLat() ?? coordinates);
 	const map = popupMap;
-	phaseLookup?.abort();
-	phaseLookup = new AbortController();
-	const { signal } = phaseLookup;
+	popupLookup?.abort();
+	popupLookup = new AbortController();
+	const { signal } = popupLookup;
 
 	const elevation = map?.queryTerrainElevation(coordinates);
 	const hasElevation = typeof elevation === 'number' && isFinite(elevation);
@@ -614,20 +612,20 @@ const updatePopupContent = async (coordinates: maplibregl.LngLat): Promise<void>
 		elevationSpan.innerText = hasElevation ? `${Math.round(elevation)}m` : '';
 		elevationSpan.style.color = '';
 		const extras = await getExtraLines(coordinates, primaryKey, signal);
-		if (seq === popupUpdateSeq) setExtraLines(extras);
+		if (!signal.aborted) setExtraLines(extras);
 		return;
 	}
 
 	// Primary value and extra lines resolve concurrently. A composite is
 	// sampled from the sub-domains active at the map zoom, like its tiles.
-	const [sample, extras, cell] = await Promise.all([
+	const extraLines = getExtraLines(coordinates, primaryKey, signal);
+	const [sample, cell] = await Promise.all([
 		getPopupSample(coordinates, activeUrl, map?.getZoom(), signal),
-		getExtraLines(coordinates, primaryKey, signal),
 		get(preferences).popupGridCell && !isPhaseUrl(activeUrl)
 			? getCellFromLatLong(coordinates.lat, coordinates.lng, activeUrl, map?.getZoom())
 			: undefined
 	]);
-	if (seq !== popupUpdateSeq) return;
+	if (signal.aborted) return;
 
 	const { value, direction, phase, phasePoint } = sample;
 	const settings = get(omProtocolSettings);
@@ -647,11 +645,13 @@ const updatePopupContent = async (coordinates: maplibregl.LngLat): Promise<void>
 		unitSpan.innerText = '';
 		elevationSpan.innerText = hasElevation ? `${Math.round(elevation)}m` : '';
 		elevationSpan.style.color = '';
-		setExtraLines(extras);
+		setExtraLines([]);
 		return;
 	}
 
-	setExtraLines(phasePoint ? [...phaseDetails(phasePoint), ...extras] : extras);
+	// A secondary terrain tile can still be loading when the primary is ready.
+	const details = phasePoint ? phaseDetails(phasePoint) : [];
+	setExtraLines(details);
 	if (Number.isFinite(value)) {
 		const isDark = mode.current === 'dark';
 		const phaseStyle = isPhaseUrl(activeUrl);
@@ -701,6 +701,9 @@ const updatePopupContent = async (coordinates: maplibregl.LngLat): Promise<void>
 		elevationSpan.innerText = hasElevation && !phasePoint ? `${Math.round(elevation)}m` : '';
 		elevationSpan.style.color = '';
 	}
+
+	const extras = await extraLines;
+	if (!signal.aborted && extras.length) setExtraLines([...details, ...extras]);
 };
 
 /** Ensure the marker exists, place it at `coordinates`, and update its content. */

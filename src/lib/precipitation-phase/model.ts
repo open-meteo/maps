@@ -7,6 +7,11 @@ const MAPTERHORN_ORIGIN = 'https://tiles.mapterhorn.com';
 export const MAPTERHORN_TILEJSON = `${MAPTERHORN_ORIGIN}/tilejson.json`;
 export const MAPTERHORN_ATTRIBUTION =
 	"<a href='https://mapterhorn.com/attribution'>© Mapterhorn</a>";
+// Leave CPU time for the map and the OM reader on smaller devices.
+export const PHASE_WORKERS = Math.min(
+	4,
+	Math.max(1, Math.floor((globalThis.navigator?.hardwareConcurrency || 4) / 2))
+);
 export const PHASE_TILE_SIZE = 512;
 export const PHASE_MAX_ZOOM = 18;
 const DEM_MAX_ZOOM = 12;

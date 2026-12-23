@@ -12,6 +12,7 @@ import {
 	PHASE_INPUTS,
 	PHASE_MAX_ZOOM,
 	PHASE_TILE_SIZE,
+	PHASE_WORKERS,
 	latitudeAt,
 	longitudeAt,
 	phaseInterpolation,
@@ -28,14 +29,19 @@ export const PHASE_PROTOCOL = 'precipitation-phase';
 const protocolPrefix = `${PHASE_PROTOCOL}://`;
 export const isPhaseUrl = (url: string) => url.startsWith(protocolPrefix);
 
-let renderer: Worker | undefined;
+const renderers: (Worker | undefined)[] = [];
 let lastId = 0;
-const pending = new Map<number, { finish: (result: PhaseResult) => void }>();
+const pending = new Map<number, { worker: Worker; finish: (result: PhaseResult) => void }>();
 
 function render(job: PhaseJob, signal: AbortSignal): Promise<ImageBitmap | PhasePoint> {
 	signal.throwIfAborted();
+	// Render columns in parallel. Tiles in a column share their terrain
+	// neighbors, and later timesteps reuse the same projected coordinates.
+	const slot = job.tile.x % PHASE_WORKERS;
+	let renderer = renderers[slot];
 	if (!renderer) {
 		renderer = new Worker(new URL('./phase.worker.ts', import.meta.url), { type: 'module' });
+		renderers[slot] = renderer;
 		renderer.onmessage = ({ data: result }: MessageEvent<PhaseResult>) => {
 			const request = pending.get(result.id);
 			if (request) request.finish(result);
@@ -43,10 +49,11 @@ function render(job: PhaseJob, signal: AbortSignal): Promise<ImageBitmap | Phase
 		};
 		renderer.onerror = (event) => {
 			for (const [id, request] of pending) {
+				if (request.worker !== renderer) continue;
 				request.finish({ id, error: event.message || 'Precipitation phase worker failed' });
 			}
 			renderer?.terminate();
-			renderer = undefined;
+			renderers[slot] = undefined;
 		};
 	}
 	const worker = renderer;
@@ -63,7 +70,7 @@ function render(job: PhaseJob, signal: AbortSignal): Promise<ImageBitmap | Phase
 			else if ('error' in result) reject(new Error(result.error));
 			else resolve(result.data);
 		};
-		pending.set(id, { finish });
+		pending.set(id, { worker, finish });
 		signal.addEventListener('abort', abort, { once: true });
 		try {
 			worker.postMessage({ ...job, id } satisfies PhaseMessage);
@@ -124,6 +131,9 @@ export const weatherRanges = (
 
 // Keep completed weather slices for the most recently rendered tiles and
 // cursor lookups. The OM reader handles sharing in-flight byte-range reads.
+// Skip oversized low-zoom slices. Eight tile-sized pairs of Float32 fields
+// take 16 MiB, independent of the model resolution.
+const maxSliceBytes = 2 * PHASE_TILE_SIZE ** 2 * Float32Array.BYTES_PER_ELEMENT;
 const weatherSlices = new Map<string, PhaseWeather>();
 const loadWeather = async (
 	domain: Domain,
@@ -173,7 +183,8 @@ const loadWeather = async (
 		includeHeight || !wet ? loadedHeights : (loadedHeights ?? (await read(PHASE_INPUTS[1])));
 	const weather = { domain, ranges, rates, heights };
 	// A field can arrive on a later publication of an in-progress timestep.
-	if (heights || (rates && !wet)) {
+	const bytes = (rates?.buffer.byteLength ?? 0) + (heights?.buffer.byteLength ?? 0);
+	if (bytes <= maxSliceBytes && (heights || (rates && !wet))) {
 		weatherSlices.set(cacheKey, weather);
 		if (weatherSlices.size > 8) weatherSlices.delete(weatherSlices.keys().next().value!);
 	}

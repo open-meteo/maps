@@ -2,6 +2,7 @@ import { GridFactory, createClippingTester, getColor } from '@openmeteo/weather-
 
 import {
 	PHASE_TILE_SIZE,
+	PHASE_WORKERS,
 	UNKNOWN_PHASE_COLOR,
 	classifyPhase,
 	decodeTerrarium,
@@ -11,6 +12,7 @@ import {
 	mapterhornTileUrl
 } from './model';
 import { PHASE_CONTOUR_COLOR, PHASE_CONTOUR_HALO_COLOR, tracePhaseBoundary } from './phase-contour';
+import { tileSampler } from './projected-sampling';
 import { phaseTileHalo, shadeSnow } from './snow-pattern';
 
 import type { PhasePoint, Tile } from './model';
@@ -20,14 +22,23 @@ const worker = globalThis as unknown as {
 	onmessage: (event: MessageEvent<PhaseMessage>) => void;
 	postMessage: (message: PhaseResult, transfer?: Transferable[]) => void;
 };
-const demTiles = new Map<string, Promise<ImageData | undefined>>();
+const demTiles = new Map<string, ImageData>();
+// Adjacent tiles, overzoomed tiles and the popup can share a terrain fetch.
+const pendingDem = new Map<
+	string,
+	{
+		controller: AbortController;
+		image: Promise<ImageData | undefined>;
+		users: number;
+	}
+>();
 
-const loadDem = async (tile: Tile) => {
+const loadDem = async (tile: Tile, signal: AbortSignal) => {
 	try {
 		const response = await fetch(mapterhornTileUrl(tile), {
-			signal: AbortSignal.timeout(8000)
+			signal: AbortSignal.any([signal, AbortSignal.timeout(8000)])
 		});
-		if (!response.ok) return undefined;
+		if (!response.ok || signal.aborted) return undefined;
 		const bitmap = await createImageBitmap(await response.blob(), {
 			colorSpaceConversion: 'none',
 			premultiplyAlpha: 'none'
@@ -45,18 +56,47 @@ const loadDem = async (tile: Tile) => {
 	}
 };
 
-const demSampler = async (weatherTile: Tile) => {
-	const { tile, scale, offsetX, offsetY } = demTileRegion(weatherTile);
+const getDem = async (tile: Tile, signal: AbortSignal) => {
 	const key = `${tile.z}/${tile.x}/${tile.y}`;
-	const pending = demTiles.get(key) ?? loadDem(tile);
-	demTiles.delete(key);
-	demTiles.set(key, pending);
-	if (demTiles.size > 64) demTiles.delete(demTiles.keys().next().value!);
-	const image = await pending;
-	if (!image) {
-		if (demTiles.get(key) === pending) demTiles.delete(key);
-		return () => NaN;
+	const cached = demTiles.get(key);
+	if (cached) {
+		demTiles.delete(key);
+		demTiles.set(key, cached);
+		return cached;
 	}
+	let request = pendingDem.get(key);
+	if (!request) {
+		const controller = new AbortController();
+		const image = loadDem(tile, controller.signal).then((data) => {
+			if (controller.signal.aborted) return;
+			pendingDem.delete(key);
+			if (data) {
+				demTiles.set(key, data);
+				if (demTiles.size > 64 / PHASE_WORKERS) demTiles.delete(demTiles.keys().next().value!);
+			}
+			return data;
+		});
+		request = { controller, image, users: 0 };
+		pendingDem.set(key, request);
+	}
+	request.users++;
+	const release = () => {
+		if (--request.users === 0) {
+			pendingDem.delete(key);
+			request.controller.abort();
+		}
+	};
+	signal.addEventListener('abort', release, { once: true });
+	const image = await request.image;
+	signal.removeEventListener('abort', release);
+	return image;
+};
+
+const demSampler = async (weatherTile: Tile, signal: AbortSignal) => {
+	const { tile, scale, offsetX, offsetY } = demTileRegion(weatherTile);
+	const image = await getDem(tile, signal);
+	signal.throwIfAborted();
+	if (!image) return () => NaN;
 	return (u: number, v: number) => {
 		const x = Math.min(image.width - 1, Math.floor(((offsetX + u) * image.width) / scale));
 		const y = Math.min(image.height - 1, Math.floor(((offsetY + v) * image.height) / scale));
@@ -67,14 +107,14 @@ const demSampler = async (weatherTile: Tile) => {
 };
 
 /** Pixel coordinates may include samples in the neighboring tiles. */
-const demAcrossTile = async (tile: Tile, size: number, needed: number) => {
+const demAcrossTile = async (tile: Tile, size: number, needed: number, signal: AbortSignal) => {
 	const world = 2 ** tile.z;
 	const samplers = await Promise.all(
 		Array.from({ length: 9 }, (_, index) => {
 			if (!(needed & (1 << index))) return undefined;
 			const y = tile.y + Math.floor(index / 3) - 1;
 			const x = (tile.x + (index % 3) - 1 + world) % world;
-			return y >= 0 && y < world ? demSampler({ z: tile.z, x, y }) : undefined;
+			return y >= 0 && y < world ? demSampler({ z: tile.z, x, y }, signal) : undefined;
 		})
 	);
 	return (col: number, row: number) => {
@@ -103,7 +143,7 @@ const render = async (
 	const { rates, heights, domain, ranges } = weather;
 	if (point) {
 		const grid = GridFactory.create(domain.grid, ranges);
-		const elevationAt = await demSampler(tile);
+		const elevationAt = await demSampler(tile, signal);
 		return {
 			rate: rates ? grid.getInterpolatedValue(rates, point.lat, point.lon, interpolation) : NaN,
 			height: heights
@@ -121,7 +161,6 @@ const render = async (
 	if (transparentZero && !rates.some((value) => value !== 0 && Number.isFinite(value))) {
 		return canvas.transferToImageBitmap();
 	}
-	const grid = GridFactory.create(domain.grid, ranges);
 	const inside = createClippingTester(clipping);
 	const rgba = fill ? new ImageData(size, size) : undefined;
 	const colorOut: [number, number, number, number] = [0, 0, 0, 0];
@@ -132,32 +171,40 @@ const render = async (
 	const lons = Float64Array.from({ length: stride }, (_, col) =>
 		longitudeAt(x + (col - halo + 0.5) / size, z)
 	);
+	const lats = Float64Array.from({ length: stride }, (_, row) =>
+		latitudeAt(y + (row - halo + 0.5) / size, z)
+	);
+	const sample = tileSampler(weather, tile, interpolation, lons, lats);
 	// One bit for each DEM tile in the 3×3 neighborhood covered by the halo.
 	let neededDemTiles = 0;
 	for (let row = -halo; row < size + halo; row++) {
-		const lat = latitudeAt(y + (row + 0.5) / size, z);
+		const lat = lats[row + halo];
 		const demRow = 3 * (1 + Math.floor(row / size));
 		for (let col = -halo; col < size + halo; col++) {
 			const lon = lons[col + halo];
 			if (inside && !inside(lon, lat)) continue;
-			const rate = grid.getInterpolatedValue(rates, lat, lon, interpolation);
+			const pixel = indexAt(col, row);
+			const rate = sample(rates, pixel, lat, lon);
 			if (!Number.isFinite(rate) || (rate === 0 && transparentZero)) continue;
+			// A trace interpolated from one wet node can cover an entire cell.
+			// Use the precipitation scale's visible footprint for every phase,
+			// including the boundary and the neighboring samples in the halo.
+			const [red, green, blue, alpha] = getColor(colorScale, rate, colorBlend, colorOut);
+			if (!alpha) continue;
 			if (rate > 0 && heights) {
-				const height = grid.getInterpolatedValue(heights, lat, lon, interpolation);
+				const height = sample(heights, pixel, lat, lon);
 				if (Number.isFinite(height)) {
-					snowlines[indexAt(col, row)] = height;
+					snowlines[pixel] = height;
 					neededDemTiles |= 1 << (demRow + 1 + Math.floor(col / size));
 				}
 			}
 			if (rgba && col >= 0 && col < size && row >= 0 && row < size) {
-				const [red, green, blue, alpha] = getColor(colorScale, rate, colorBlend, colorOut);
-				if (!alpha) continue;
 				const offset = (row * size + col) * 4;
 				rgba.data[offset] = red;
 				rgba.data[offset + 1] = green;
 				rgba.data[offset + 2] = blue;
 				rgba.data[offset + 3] = alpha * 255;
-				if (rate > 0 && !Number.isFinite(snowlines[indexAt(col, row)])) {
+				if (rate > 0 && !Number.isFinite(snowlines[pixel])) {
 					rgba.data.set(UNKNOWN_PHASE_COLOR, offset);
 				}
 			}
@@ -165,7 +212,7 @@ const render = async (
 	}
 	let differences: Float32Array | undefined;
 	if (neededDemTiles) {
-		const elevationAt = await demAcrossTile(tile, size, neededDemTiles);
+		const elevationAt = await demAcrossTile(tile, size, neededDemTiles, signal);
 		signal.throwIfAborted();
 		differences = snowlines;
 		for (let row = -halo; row < size + halo; row++) {

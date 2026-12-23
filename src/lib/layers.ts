@@ -62,7 +62,7 @@ import { refreshPopup } from './popup';
 import { RAIN_SNOW } from './precipitation-phase/model';
 import { PHASE_PROTOCOL } from './precipitation-phase/protocol';
 import { gpuCacheMb, omProtocolSettings } from './stores/om-protocol-settings';
-import { getOmUrlForSource } from './url';
+import { type OmPath, getOmUrlForSource } from './url';
 
 import type { ChartSource } from '#lib/chart-types.js';
 import type { ClippingOptions } from '@openmeteo/weather-map-layer';
@@ -99,13 +99,12 @@ export interface RenderState {
 }
 
 /**
- * Build the render state for `sources`, or undefined while not ready. `urlFor`
- * resolves a source's om URL: the main map's path by default, the compare map
- * passes its own domain and time. Both maps draw with the active renderer.
+ * The compare map passes its own domain and time. Both maps supply the
+ * sources available for their run.
  */
 export const buildRenderState = (
-	sources: ChartSource[] = get(chartSources),
-	urlFor: (source: ChartSource) => string | undefined = getOmUrlForSource
+	sources: ChartSource[],
+	path?: OmPath
 ): RenderState | undefined => {
 	const preferences = get(p);
 	const vectorOptions = get(vO);
@@ -122,22 +121,33 @@ export const buildRenderState = (
 	const particlesSupported = detectGpuSupport().particles;
 	const rasters: GpuRasterSlotSpec[] = [];
 	const vectors: FrameChannel[] = [];
+	let tileRasters = cpu;
 	for (const source of sources) {
-		const omUrl = urlFor(source);
+		const omUrl = getOmUrlForSource(source, path);
 		// A cross-domain (EPS) source is skipped rather than fatal while its
 		// sibling metadata loads; the epsMeta subscription re-renders then.
 		if (!omUrl) {
 			if (source.domain) continue;
 			return undefined;
 		}
-		const terrainPhase = source.variable === RAIN_SNOW;
-		if (
-			terrainPhase &&
-			urlFor === getOmUrlForSource &&
-			!get(availableVariables)?.includes(RAIN_SNOW)
-		)
+		const rasterOpacity = getRasterOpacity() * (source.opacity ?? 1);
+		if (source.variable === RAIN_SNOW) {
+			if (!source.raster && !source.contours) continue;
+			// The phase worker paints the boundary into its tile. FrameManager
+			// raises tiles above GPU fills, so keep subsequent fills in this frame
+			// to preserve chart order. A standalone boundary is a vector overlay.
+			if (source.raster || source.inlineVectors) tileRasters = true;
+			vectors.push(
+				rasterChannel(
+					sourceKey(source),
+					`${PHASE_PROTOCOL}://${omUrl}`,
+					source.raster ? rasterOpacity : (source.opacity ?? 1),
+					source.raster || source.inlineVectors ? rasterBefore : vectorBefore
+				)
+			);
 			continue;
-		const url = terrainPhase ? `${PHASE_PROTOCOL}://${omUrl}` : 'om://' + omUrl;
+		}
+		const url = 'om://' + omUrl;
 
 		// Plain-style arrows render as instanced overlays of the GPU layer (they
 		// morph with the raster blend and follow the globe); the animated wind
@@ -152,25 +162,17 @@ export const buildRenderState = (
 				(vectorOptions.arrowStyle === 'particles' && !particlesSupported));
 		const cpuArrows = !!source.arrows && !gpuArrows && !gpuParticles;
 
-		if (terrainPhase ? source.raster || source.contours : source.raster && cpu) {
-			vectors.push(
-				rasterChannel(
-					sourceKey(source),
-					url,
-					getRasterOpacity() * (source.opacity ?? 1),
-					rasterBefore
-				)
-			);
+		if (source.raster && tileRasters) {
+			vectors.push(rasterChannel(sourceKey(source), url, rasterOpacity, rasterBefore));
 		} else if (source.raster) {
 			rasters.push({
 				key: sourceKey(source),
 				url,
-				opacity: getRasterOpacity() * (source.opacity ?? 1),
+				opacity: rasterOpacity,
 				beforeLayer: rasterBefore,
 				raster: true
 			});
 		}
-		if (terrainPhase) continue;
 		if (gpuArrows) {
 			rasters.push({
 				key: `${sourceKey(source)}:arrows`,
@@ -514,7 +516,10 @@ export const changeOMfileURL = (): void => {
 	// `undefined` means a source is not ready yet; an empty state means the
 	// chart deliberately draws nothing, which removes the GPU layers and
 	// commits an empty vector frame
-	const renderState = buildRenderState();
+	const sources = get(chartSources).filter(
+		({ variable }) => variable !== RAIN_SNOW || get(availableVariables)?.includes(variable)
+	);
+	const renderState = buildRenderState(sources);
 	if (!renderState) {
 		showCompare?.();
 		return;

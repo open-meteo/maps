@@ -22,6 +22,19 @@ const open = async (search: string) => {
 };
 
 describe('urlParamsToPreferences', () => {
+	it.each(['?variable=rain_snow', '?chart=rain_snow', '?sources=rain_snow:rc'])(
+		'normalizes %s to the Rain & Snow preset',
+		async (link) => {
+			const { sources, params } = await open(link);
+			expect(sources).toEqual([{ variable: 'rain_snow', raster: true, contours: true }]);
+			expect(params.toString()).toBe('chart=rain_snow');
+		}
+	);
+	it.each(['rain_snow', 'rain_snow:c'])('preserves explicit phase layers %s', async (token) => {
+		const { params } = await open('?sources=' + token);
+		expect(params.get('sources')).toBe(token);
+	});
+
 	it('turns grid points on from the link', async () => {
 		const { vectorOptions } = await open('?grid=true');
 		expect(vectorOptions.grid).toBe(true);
