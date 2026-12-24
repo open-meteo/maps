@@ -10,8 +10,8 @@ export interface ChartSource {
 	variable: string;
 	/**
 	 * Serve this source from another domain instead of the active one, e.g.
-	 * the EPS sibling of the active deterministic model (`dwd_icon_eps` while
-	 * `dwd_icon` is selected). The source uses that domain's latest model run
+	 * the EPS sibling of the active deterministic model (`ncep_gefs025` while
+	 * `ncep_gfs025` is selected). The source uses that domain's latest model run
 	 * and clamps the selected time to its own valid steps.
 	 */
 	domain?: string;
