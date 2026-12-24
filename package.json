@@ -32,15 +32,9 @@
 	},
 	"devDependencies": {
 		"@internationalized/date": "^3.12.4",
-<<<<<<< HEAD
-		"@lucide/svelte": "^1.89.0",
-		"@openmeteo/file-reader": "^0.1.0-alpha.1",
-		"@openmeteo/weather-map-layer": "git+https://github.com/open-meteo/weather-map-layer.git#d5bbba60f3c7e9007081fa315cce3d98041ffcca",
-=======
 		"@lucide/svelte": "^1.94.0",
-		"@openmeteo/file-reader": "^0.0.21",
-		"@openmeteo/weather-map-layer": "^0.3.4",
->>>>>>> origin/main
+		"@openmeteo/file-reader": "^0.1.0-alpha.1",
+		"@openmeteo/weather-map-layer": "git+https://github.com/open-meteo/weather-map-layer.git#19445610f60b8a76312c622535635a68b6e43580",
 		"@sveltejs/adapter-static": "^4.0.1",
 		"@sveltejs/kit": "^3.5.3",
 		"@sveltejs/load-config": "^0.2.4",
