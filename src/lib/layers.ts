@@ -13,6 +13,7 @@ import { get } from 'svelte/store';
 
 import {
 	type Domain,
+	currentBounds,
 	getDataState,
 	getDomainBoundary,
 	isSeamlessDomain,
@@ -619,13 +620,39 @@ export const followCompareRenderPaths = (
 gpuRenderOptions.subscribe(() => applyFadeMs());
 
 /**
+ * The files a timestep of the selected seamless composite reads: those of
+ * the sub-domains the GPU layers draw at this zoom, in this view and at the
+ * timestep's lead time. Undefined for any other domain.
+ */
+const seamlessFilesOf = (
+	run: Date | undefined
+): ((url: string, time: Date) => string[]) | undefined => {
+	const selected = get(selectedDomain);
+	if (!run || !selected || !isSeamlessDomain(selected)) return undefined;
+	const active = selectSeamlessLayers(selected, get(omProtocolSettings).domainOptions, {
+		zoom: get(m)?.getZoom(),
+		viewportBounds: currentBounds
+	});
+	return (url, time) => {
+		const leadTimeHours = (time.getTime() - run.getTime()) / 3_600_000;
+		return active
+			.filter(
+				({ layer }) =>
+					layer.maxForecastHours === undefined || leadTimeHours <= layer.maxForecastHours
+			)
+			.map(({ domain }) => url.replace(`/${selected.value}/`, `/${domain.value}/`));
+	};
+};
+
+/**
  * Cache residency of the primary source per timestep: 'vram' = texture on the
  * GPU, 'ram' = decoded in the protocol state or prefetched into the block
  * cache (near-instant to show), 'none' = would need a network fetch.
  */
 export const getTimestepResidency = (times: Date[]): ('none' | 'ram' | 'vram')[] => {
-	const base = gpuRasters?.getTimestepResidency(times) ?? times.map(() => 'none');
 	const run = get(modelRun);
+	const base =
+		gpuRasters?.getTimestepResidency(times, seamlessFilesOf(run)) ?? times.map(() => 'none');
 	const domainValue = get(selectedDomain)?.value;
 	const variableValue = get(variableStore);
 	if (!run || !domainValue || !variableValue) return base;

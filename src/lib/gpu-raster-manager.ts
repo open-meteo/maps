@@ -536,16 +536,25 @@ export class GpuRasterManager {
 	 * Cache residency of the primary raster source at other timesteps: whether
 	 * the timestep's data is decoded in RAM, and additionally uploaded to VRAM.
 	 * Derived by substituting the valid-time file segment of the active URL.
+	 * A seamless composite keeps its data per sub-domain, never under its own
+	 * URL: `filesOf` names the files a timestep reads, which all have to be
+	 * there.
 	 */
-	getTimestepResidency(times: Date[]): ('none' | 'ram' | 'vram')[] {
+	getTimestepResidency(
+		times: Date[],
+		filesOf?: (url: string, time: Date) => string[]
+	): ('none' | 'ram' | 'vram')[] {
 		const slot = [...this.slots.entries()].find(([key, s]) => !key.includes(':') && s.url)?.[1];
 		if (!slot) return times.map(() => 'none');
 		return times.map((time) => {
 			const url = slot.url.replace(/\d{4}-\d{2}-\d{2}T\d{4}\.om/, `${fmtSelectedTime(time)}.om`);
+			const files = filesOf?.(url, time) ?? [url];
 			// Texture labels outlive the small decoded-RAM state cache, so VRAM
 			// residency is checked first and independently.
-			if (slot.layer.hasTextureForUrl(url)) return 'vram';
-			return getStateValues(url) ? 'ram' : 'none';
+			const inVram = files.map((file) => slot.layer.hasTextureForUrl(file));
+			if (files.length === 0) return 'none';
+			if (inVram.every(Boolean)) return 'vram';
+			return files.every((file, i) => inVram[i] || getStateValues(file)) ? 'ram' : 'none';
 		});
 	}
 
