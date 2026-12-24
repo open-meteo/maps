@@ -9,6 +9,8 @@
  *   together (through the render state's CommitBarrier, which also covers the
  *   CPU vector frame), blending the *data values* in-shader.
  * - Opacity / anchor / arrow-config changes: uniform updates, no reload.
+ * - Time-slider drag: `hold` keeps the layers between two timesteps, blended
+ *   at a factor that follows the pointer, until `release`.
  * - Sources appearing/disappearing: layers are added/removed.
  *
  * Seamless composite domains render natively (multi-layer composite in the
@@ -81,6 +83,16 @@ interface Slot {
 	arrowsKey: string;
 	particlesKey: string;
 	contoursKey: string;
+	/** Pair the layer was last told to hold, until a plain commit replaces it. */
+	held?: HeldPair;
+}
+
+interface HeldPair {
+	fromUrl: string;
+	toUrl: string;
+	/** Latest factor asked for; the layer follows once the pair is shown. */
+	factor: number;
+	state: 'loading' | 'shown' | 'failed';
 }
 
 /** A slot replacement in flight: new layers dissolve in over retiring ones. */
@@ -99,6 +111,8 @@ export class GpuRasterManager {
 	private fadeMs: number | undefined;
 	private dissolve: { raf: number; transition: Transition } | undefined;
 	private pendingTransition: Transition | undefined;
+	/** Between hold() and release(): held slots keep their pair across show(). */
+	private holding = false;
 	private onMoveEnd: () => void;
 
 	constructor(map: maplibregl.Map, opts: GpuRasterManagerOptions) {
@@ -153,6 +167,7 @@ export class GpuRasterManager {
 		const seen = new Set<string>();
 		const prepares: Promise<(() => void) | null>[] = [];
 		const entering: Slot[] = [];
+		let heldMoved = false;
 
 		for (const spec of specs) {
 			seen.add(spec.key);
@@ -210,13 +225,23 @@ export class GpuRasterManager {
 				slot.contoursKey = contoursKey;
 				slot.layer.setContours(spec.contours);
 			}
-			if (slot.requestedUrl !== spec.url) {
+			if (this.holding && slot.held && slot.held.state !== 'failed') {
+				// The pair owns the layer's data: the URL only names which of its
+				// two timesteps the rest of the app reads (popup, cache meter)
+				slot.requestedUrl = spec.url;
+				if (slot.held.state === 'shown' && slot.url !== spec.url) {
+					slot.url = spec.url;
+					heldMoved = true;
+				}
+			} else if (slot.requestedUrl !== spec.url || slot.held) {
 				slot.requestedUrl = spec.url;
 				// Asking for what is already on screen (a pending load for another
-				// URL just got superseded) needs no load
-				if (slot.url !== spec.url) prepares.push(this.prepareSlot(slot, spec.url));
+				// URL just got superseded) needs no load; a pair left on the layer
+				// is not the URL, even when it is one of the two
+				if (slot.url !== spec.url || slot.held) prepares.push(this.prepareSlot(slot, spec.url));
 			}
 		}
+		if (heldMoved) this.opts.onShown?.();
 
 		// A replaced source (e.g. a variable switch swaps the slot key) keeps its
 		// old layer on screen while the new one loads, then both dissolve — the
@@ -310,6 +335,61 @@ export class GpuRasterManager {
 		return external;
 	}
 
+	/**
+	 * Hold the slots between two timesteps, blending their data values at
+	 * `factor` (0 = `from`, 1 = `to`): the raster specs of the same render
+	 * state at both times. Calling it again with the same pair only moves the
+	 * factor. Until release(), show() leaves the held layers' data alone.
+	 */
+	hold(from: GpuRasterSlotSpec[], to: GpuRasterSlotSpec[], factor: number): void {
+		this.holding = true;
+		for (const spec of to) {
+			const slot = this.slots.get(spec.key);
+			const fromUrl = from.find((other) => other.key === spec.key)?.url;
+			if (!slot || !fromUrl) continue;
+			const held = slot.held;
+			if (held?.fromUrl === fromUrl && held.toUrl === spec.url) {
+				held.factor = factor;
+				if (held.state === 'shown') slot.layer.setBlendFactor(factor);
+				continue;
+			}
+			// Until the neighbouring pair is loaded, the shown one rests on the
+			// timestep they share, not at the new pair's factor
+			if (held?.state === 'shown') {
+				if (held.toUrl === fromUrl) slot.layer.setBlendFactor(1);
+				if (held.fromUrl === spec.url) slot.layer.setBlendFactor(0);
+			}
+			this.holdSlot(slot, { fromUrl, toUrl: spec.url, factor, state: 'loading' });
+		}
+	}
+
+	/** End a hold: the next show() settles every held layer on its URL. */
+	release(): void {
+		this.holding = false;
+	}
+
+	private holdSlot(slot: Slot, held: HeldPair): void {
+		slot.held = held;
+		this.syncBounds();
+		slot.layer
+			.setUrlPair(held.fromUrl, held.toUrl, held.factor)
+			.then(() => {
+				if (slot.held !== held) return;
+				held.state = 'shown';
+				// The factor moved on while the pair loaded
+				slot.layer.setBlendFactor(held.factor);
+				if (slot.url !== slot.requestedUrl) {
+					slot.url = slot.requestedUrl;
+					this.opts.onShown?.();
+				}
+			})
+			.catch(() => {
+				// The slot falls back to plain timesteps; the same pair is not
+				// asked for again on every pointer move
+				if (slot.held === held) held.state = 'failed';
+			});
+	}
+
 	/** Cross-dissolve entering layers over retiring ones, then drop the old. */
 	private startDissolve(transition: Transition): void {
 		const duration = CROSS_FADE_MS;
@@ -392,6 +472,10 @@ export class GpuRasterManager {
 		for (const slot of this.slots.values()) {
 			const url = slot.requestedUrl;
 			if (!url) continue;
+			if (this.holding && slot.held && slot.held.state !== 'failed') {
+				this.holdSlot(slot, { ...slot.held, state: 'loading' });
+				continue;
+			}
 			void this.prepareSlot(slot, url, false).then((commit) => commit?.());
 		}
 	}
@@ -452,16 +536,25 @@ export class GpuRasterManager {
 	 * Cache residency of the primary raster source at other timesteps: whether
 	 * the timestep's data is decoded in RAM, and additionally uploaded to VRAM.
 	 * Derived by substituting the valid-time file segment of the active URL.
+	 * A seamless composite keeps its data per sub-domain, never under its own
+	 * URL: `filesOf` names the files a timestep reads, which all have to be
+	 * there.
 	 */
-	getTimestepResidency(times: Date[]): ('none' | 'ram' | 'vram')[] {
+	getTimestepResidency(
+		times: Date[],
+		filesOf?: (url: string, time: Date) => string[]
+	): ('none' | 'ram' | 'vram')[] {
 		const slot = [...this.slots.entries()].find(([key, s]) => !key.includes(':') && s.url)?.[1];
 		if (!slot) return times.map(() => 'none');
 		return times.map((time) => {
 			const url = slot.url.replace(/\d{4}-\d{2}-\d{2}T\d{4}\.om/, `${fmtSelectedTime(time)}.om`);
+			const files = filesOf?.(url, time) ?? [url];
 			// Texture labels outlive the small decoded-RAM state cache, so VRAM
 			// residency is checked first and independently.
-			if (slot.layer.hasTextureForUrl(url)) return 'vram';
-			return getStateValues(url) ? 'ram' : 'none';
+			const inVram = files.map((file) => slot.layer.hasTextureForUrl(file));
+			if (files.length === 0) return 'none';
+			if (inVram.every(Boolean)) return 'vram';
+			return files.every((file, i) => inVram[i] || getStateValues(file)) ? 'ram' : 'none';
 		});
 	}
 
@@ -481,13 +574,17 @@ export class GpuRasterManager {
 	 * URL again instead of seeing it as already requested.
 	 */
 	private prepareSlot(slot: Slot, url: string, report = true): Promise<(() => void) | null> {
+		const held = slot.held;
 		return slot.layer
 			.prepareUrl(url)
 			.then((commit) => {
 				if (slot.requestedUrl !== url || !commit) return null;
 				return (): void => {
+					// A pair held since this load started has superseded it
+					if (slot.held !== held) return;
 					commit();
 					slot.url = url;
+					slot.held = undefined;
 				};
 			})
 			.catch((error) => {

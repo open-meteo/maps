@@ -28,7 +28,12 @@ import { version } from '../../../package.json';
 import { activeChart, defaultChart } from './chart';
 import { DEFAULT_COMPARE_SPLIT, compareDomain, compareSplit } from './compare';
 import { defaultGpuRenderOptions, gpuRenderOptions } from './gpu-render';
-import { cacheMaxBytesMb, customColorScales, gpuCacheMb } from './om-protocol-settings';
+import {
+	cacheMaxBytesMb,
+	customColorScales,
+	gpuCacheMb,
+	omProtocolSettings
+} from './om-protocol-settings';
 import { inProgress, latest, metaJson, modelRun, modelRunLocked, now, time } from './time';
 import {
 	DEFAULT_PRECIPITATION_UNIT,
@@ -105,6 +110,17 @@ export const activeRenderer: Readable<'gpu' | 'cpu'> = derived(
 		return detectGpuSupport().software ? 'cpu' : 'gpu';
 	}
 );
+
+// A GPU layer's texture lives as long as the decoded data it was uploaded
+// from, so that data gets the GPU cache's size as its own budget: a larger
+// cache then holds more timesteps, where the count alone stops at a handful
+// whatever the memory. The CPU path keeps the count.
+activeRenderer.subscribe(($activeRenderer) => {
+	omProtocolSettings.update((settings) => ({
+		...settings,
+		maxStateBytes: $activeRenderer === 'gpu' ? get(gpuCacheMb) * 1024 * 1024 : undefined
+	}));
+});
 
 export const interpolation: Persisted<InterpolationMethod> = persisted<InterpolationMethod>(
 	'interpolation',

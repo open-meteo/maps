@@ -26,7 +26,13 @@
 		SCRUB_FADE_MS
 	} from '#lib/constants.js';
 	import { throttle } from '#lib/helpers.js';
-	import { changeOMfileURL, getTimestepResidency, setRasterFadeMs } from '#lib/layers.js';
+	import {
+		changeOMfileURL,
+		getTimestepResidency,
+		holdRastersBetween,
+		releaseRasterHold,
+		setRasterFadeMs
+	} from '#lib/layers.js';
 	import { tryGetMetaData } from '#lib/metadata.js';
 	import {
 		formatISOWithoutTimezone,
@@ -541,6 +547,17 @@
 		hoverX === undefined ? undefined : timeStepAt(hoverX + dayContainerScrollLeft)
 	);
 
+	// The time `x` px from the start of the timeline, between the ticks as well
+	const timeAt = (x: number): number | undefined => {
+		const count = timeStepsComplete.length;
+		if (!count || !timelineWidth) return undefined;
+		const position = Math.min(Math.max((count * x) / timelineWidth, 0), count - 1);
+		const index = Math.floor(position);
+		const start = timeStepsComplete[index].getTime();
+		const end = timeStepsComplete[Math.min(index + 1, count - 1)].getTime();
+		return start + (end - start) * (position - index);
+	};
+
 	let currentTimeStep = $derived(
 		timeStepsComplete
 			? timeStepsComplete.find((tS: Date) => tS.getTime() === $time.getTime())
@@ -588,6 +605,7 @@
 					hoverX = pointerX(e);
 					if (isScrubbing) {
 						scrubDidMove = true;
+						moveHold(hoverX + dayContainerScrollLeft);
 						throttledScrub();
 					}
 				},
@@ -677,6 +695,7 @@
 				mobileScrubbing = true;
 				setRasterFadeMs(SCRUB_FADE_MS);
 			}
+			moveHold(dayContainer.scrollLeft);
 			throttledMobileScrub();
 		};
 
@@ -687,6 +706,7 @@
 			if (mobileScrubbing && !isDown) {
 				mobileScrubbing = false;
 				setRasterFadeMs(); // restore the default blend duration
+				releaseHold();
 			}
 			if (programmaticScroll) {
 				programmaticScroll = false;
@@ -817,6 +837,8 @@
 	// Holding the mouse down on the timeline drags the playhead: while dragging
 	// it snaps to the nearest *cached* timestep (instant feedback from
 	// VRAM/RAM), and on release settles on the exact step under the cursor.
+	// Between two cached steps the map does not snap: it shows their blend,
+	// which follows the pointer.
 	let isScrubbing = false;
 	let scrubDidMove = false;
 	let hoverInside = false;
@@ -844,13 +866,60 @@
 		changeOMfileURL();
 	};
 
+	/** The steps around `timeMs` and how far it lies between them, when both are cached. */
+	const cachedPairAt = (
+		timeMs: number | undefined
+	): { from: Date; to: Date; factor: number } | undefined => {
+		if (timeMs === undefined || !timeSteps) return undefined;
+		const next = timeSteps.findIndex((step) => step.getTime() > timeMs);
+		if (next <= 0) return undefined;
+		const from = timeSteps[next - 1];
+		const to = timeSteps[next];
+		if (!residency.has(from.getTime()) || !residency.has(to.getTime())) return undefined;
+		return { from, to, factor: (timeMs - from.getTime()) / (to.getTime() - from.getTime()) };
+	};
+
+	/** First step of the pair the map is held between, while a scrub holds one. */
+	let heldFrom: number | undefined;
+
+	const releaseHold = () => {
+		if (heldFrom === undefined) return;
+		heldFrom = undefined;
+		releaseRasterHold();
+	};
+
+	/** Every pointer move in between: the blend follows it within the held pair. */
+	const moveHold = (x: number) => {
+		const pair = cachedPairAt(timeAt(x));
+		if (pair && pair.from.getTime() === heldFrom) {
+			holdRastersBetween(pair.from, pair.to, pair.factor);
+		}
+	};
+
+	/**
+	 * Scrub to `x` px from the start of the timeline: hold the map between the
+	 * two cached steps around it, or else snap to the cached step nearest to
+	 * `target`. Returns the step the selected time went to.
+	 */
+	const scrubTo = (x: number, target: Date): Date | undefined => {
+		const pair = cachedPairAt(timeAt(x));
+		if (pair && holdRastersBetween(pair.from, pair.to, pair.factor)) {
+			heldFrom = pair.from.getTime();
+			const nearer = pair.factor < 0.5 ? pair.from : pair.to;
+			commitScrubTime(nearer);
+			return nearer;
+		}
+		releaseHold();
+		const chosen = nearestCachedStep(target);
+		if (chosen) commitScrubTime(chosen);
+		return chosen;
+	};
+
 	const throttledScrub = throttle(() => {
 		const target = hoveredHour;
-		if (!target) return;
-		const chosen = nearestCachedStep(target);
-		if (!chosen) return;
-		commitScrubTime(chosen);
-		currentDate = new SvelteDate(chosen);
+		if (!target || hoverX === undefined) return;
+		const chosen = scrubTo(hoverX + dayContainerScrollLeft, target);
+		if (chosen) currentDate = new SvelteDate(chosen);
 	}, 80);
 
 	// Mobile drags the strip instead of the cursor: while it moves, the map
@@ -858,15 +927,15 @@
 	// finger; the reconcile effect is suppressed for the duration).
 	let mobileScrubbing = false;
 	const throttledMobileScrub = throttle(() => {
-		if (!mobileScrubbing) return;
-		const chosen = nearestCachedStep(currentDate);
-		if (chosen) commitScrubTime(chosen);
+		if (!mobileScrubbing || !dayContainer) return;
+		scrubTo(dayContainer.scrollLeft, currentDate);
 	}, 120);
 
 	const endScrub = () => {
 		if (!isScrubbing) return;
 		isScrubbing = false;
 		setRasterFadeMs(); // restore the default blend duration
+		releaseHold();
 		if (scrubDidMove) {
 			// Settle on the exact nearest valid step through the full path
 			// (model-run checks included), loading it if it wasn't cached.

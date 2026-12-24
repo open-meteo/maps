@@ -30,8 +30,9 @@ export const customColorScales = persisted<Record<string, RenderableColorScale>>
 );
 
 export const cacheMaxBytesMb = persisted('cache-max-bytes-mb', DEFAULT_CACHE_MAX_BYTES_MB);
-// VRAM budget for the GPU layers' value-texture cache: more keeps more
-// timesteps resident on the GPU, so animation loops replay without re-uploads.
+// VRAM budget for the GPU layers' value-texture cache, and the RAM budget of
+// the decoded data behind those textures (see preferences.ts): more keeps
+// more timesteps resident, so animation loops replay without re-uploads.
 export const gpuCacheMb = persisted('gpu-cache-mb', DEFAULT_GPU_CACHE_MB);
 
 /** Usage of the shared block cache (RAM/persistent), for the settings pane. */
