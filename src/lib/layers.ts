@@ -13,6 +13,7 @@ import { get } from 'svelte/store';
 
 import {
 	type Domain,
+	currentBounds,
 	getDataState,
 	getDomainBoundary,
 	isSeamlessDomain,
@@ -109,12 +110,11 @@ export const buildRenderState = (
 	const rasterBefore = preferences.hillshade ? HILLSHADE_LAYER : BEFORE_LAYER_RASTER;
 	const vectorBefore = preferences.clipWater ? BEFORE_LAYER_VECTOR_WATER_CLIP : BEFORE_LAYER_VECTOR;
 
-	const gpuRender = get(gpuRenderOptions);
 	// CPU rendering: every channel goes through the tile pipeline; no GPU slot
 	// is created at all.
 	const cpu = get(activeRenderer) === 'cpu';
 	// Without float render targets the particle pass cannot draw: the animated
-	// wind style falls back to plain GPU arrows and the rain streaks stay off.
+	// wind style falls back to plain GPU arrows.
 	const particlesSupported = detectGpuSupport().particles;
 	const rasters: GpuRasterSlotSpec[] = [];
 	const vectors: FrameChannel[] = [];
@@ -188,22 +188,6 @@ export const buildRenderState = (
 				particles: gpuParticleConfig(vectorOptions, dark, source.variable)
 			});
 		}
-		if (
-			!cpu &&
-			sourceParticles &&
-			gpuRender.rainAnimation &&
-			source.raster &&
-			RAIN_VARIABLES.test(source.variable)
-		) {
-			rasters.push({
-				key: `${sourceKey(source)}:rain`,
-				url,
-				opacity: source.opacity ?? 1,
-				beforeLayer: source.inlineVectors ? rasterBefore : vectorBefore,
-				raster: false,
-				particles: rainParticleConfig(dark)
-			});
-		}
 		// Contour lines render in-shader (they morph with the temporal blend and
 		// have no tile seams); the CPU channel below only contributes the labels.
 		if (source.contours && !cpu) {
@@ -265,9 +249,6 @@ const gpuContourStyle = (lineWidth: number | undefined, dark: boolean): GpuConto
 		moduli: levels.slice(1).map((level) => level.modulo) as [number, number, number]
 	};
 };
-
-/** Raster variables that can carry the decorative rain-streak overlay. */
-const RAIN_VARIABLES = /^(precipitation|rain|showers)/;
 
 /**
  * Viewport scale for the particle presentation: the count and stroke width
@@ -369,23 +350,6 @@ const gpuParticleConfig = (
 	}
 	return base;
 };
-
-/** Rain streaks: falling dashes whose alpha follows the precipitation field.
- *  Scaled by the same viewport law as the flow particles. */
-const rainParticleConfig = (dark: boolean): GpuParticleConfig => ({
-	count: Math.round(4000 * particleViewportScale()),
-	mode: 'rain',
-	shape: 'dash',
-	sizePx: 1.1 * Math.sqrt(particleViewportScale()),
-	dashLengthPx: 11 * Math.sqrt(particleViewportScale()),
-	speedPxPerSec: 130,
-	maxAgeSec: 0.9,
-	fadeOpacity: 0.35,
-	rainRefValue: 1.5,
-	minZoom: 4,
-	color: dark ? [0.75, 0.85, 1] : [0.25, 0.35, 0.55],
-	opacity: 0.7
-});
 
 const gpuArrowConfig = (scale: number, packing: number, dark: boolean): GpuArrowConfig => ({
 	spacingPx: windIconSpacing('arrow', scale, packing) * GPU_ARROW_SPACING,
@@ -592,6 +556,30 @@ const applyFadeMs = (): void => {
 	compareFrames?.setDissolveMs(fadeMs);
 };
 
+/**
+ * Hold the GPU rasters of the active chart between two timesteps, their data
+ * values blended at `factor` (0 = `from`, 1 = `to`): a drag on the time
+ * slider shows the times in between. Everything else (vector frame, popup,
+ * compare map) keeps following the selected time. False when there is
+ * nothing to hold: CPU rendering, or the temporal blend switched off.
+ */
+export const holdRastersBetween = (from: Date, to: Date, factor: number): boolean => {
+	if (!gpuRasters || !get(gpuRenderOptions).temporalBlend) return false;
+	const rastersAt = (time: Date): GpuRasterSlotSpec[] =>
+		buildRenderState(undefined, (source) => getOmUrlForSource(source, undefined, time))?.rasters ??
+		[];
+	const toRasters = rastersAt(to);
+	if (toRasters.length === 0) return false;
+	gpuRasters.hold(rastersAt(from), toRasters, factor);
+	return true;
+};
+
+/** End the hold: the rasters settle on the selected time. */
+export const releaseRasterHold = (): void => {
+	gpuRasters?.release();
+	changeOMfileURL();
+};
+
 /** Hand over the compare map's render paths, or none once they are gone. */
 export const followCompareRenderPaths = (
 	rasters?: GpuRasterManager,
@@ -604,13 +592,39 @@ export const followCompareRenderPaths = (
 gpuRenderOptions.subscribe(() => applyFadeMs());
 
 /**
+ * The files a timestep of the selected seamless composite reads: those of
+ * the sub-domains the GPU layers draw at this zoom, in this view and at the
+ * timestep's lead time. Undefined for any other domain.
+ */
+const seamlessFilesOf = (
+	run: Date | undefined
+): ((url: string, time: Date) => string[]) | undefined => {
+	const selected = get(selectedDomain);
+	if (!run || !selected || !isSeamlessDomain(selected)) return undefined;
+	const active = selectSeamlessLayers(selected, get(omProtocolSettings).domainOptions, {
+		zoom: get(m)?.getZoom(),
+		viewportBounds: currentBounds
+	});
+	return (url, time) => {
+		const leadTimeHours = (time.getTime() - run.getTime()) / 3_600_000;
+		return active
+			.filter(
+				({ layer }) =>
+					layer.maxForecastHours === undefined || leadTimeHours <= layer.maxForecastHours
+			)
+			.map(({ domain }) => url.replace(`/${selected.value}/`, `/${domain.value}/`));
+	};
+};
+
+/**
  * Cache residency of the primary source per timestep: 'vram' = texture on the
  * GPU, 'ram' = decoded in the protocol state or prefetched into the block
  * cache (near-instant to show), 'none' = would need a network fetch.
  */
 export const getTimestepResidency = (times: Date[]): ('none' | 'ram' | 'vram')[] => {
-	const base = gpuRasters?.getTimestepResidency(times) ?? times.map(() => 'none');
 	const run = get(modelRun);
+	const base =
+		gpuRasters?.getTimestepResidency(times, seamlessFilesOf(run)) ?? times.map(() => 'none');
 	const domainValue = get(selectedDomain)?.value;
 	const variableValue = get(variableStore);
 	if (!run || !domainValue || !variableValue) return base;

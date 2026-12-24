@@ -12,7 +12,6 @@ import { type Persisted, persisted } from 'svelte-persisted-store';
 
 import {
 	COMPLETE_DEFAULT_VALUES,
-	DEFAULT_CACHE_BLOCK_SIZE_KB,
 	DEFAULT_CACHE_MAX_BYTES_MB,
 	DEFAULT_COLOR_BLEND,
 	DEFAULT_DOMAIN,
@@ -30,10 +29,10 @@ import { activeChart, defaultChart } from './chart';
 import { DEFAULT_COMPARE_SPLIT, compareDomain, compareSplit } from './compare';
 import { defaultGpuRenderOptions, gpuRenderOptions } from './gpu-render';
 import {
-	cacheBlockSizeKb,
 	cacheMaxBytesMb,
 	customColorScales,
-	gpuCacheMb
+	gpuCacheMb,
+	omProtocolSettings
 } from './om-protocol-settings';
 import { inProgress, latest, metaJson, modelRun, modelRunLocked, now, time } from './time';
 import {
@@ -112,6 +111,17 @@ export const activeRenderer: Readable<'gpu' | 'cpu'> = derived(
 	}
 );
 
+// A GPU layer's texture lives as long as the decoded data it was uploaded
+// from, so that data gets the GPU cache's size as its own budget: a larger
+// cache then holds more timesteps, where the count alone stops at a handful
+// whatever the memory. The CPU path keeps the count.
+activeRenderer.subscribe(($activeRenderer) => {
+	omProtocolSettings.update((settings) => ({
+		...settings,
+		maxStateBytes: $activeRenderer === 'gpu' ? get(gpuCacheMb) * 1024 * 1024 : undefined
+	}));
+});
+
 export const interpolation: Persisted<InterpolationMethod> = persisted<InterpolationMethod>(
 	'interpolation',
 	DEFAULT_INTERPOLATION
@@ -122,7 +132,7 @@ export const colorBlend: Persisted<boolean> = persisted('color_blend', DEFAULT_C
 
 export const opacity = persisted('opacity', DEFAULT_OPACITY);
 
-export { cacheBlockSizeKb, cacheMaxBytesMb } from './om-protocol-settings';
+export { cacheMaxBytesMb } from './om-protocol-settings';
 
 export const localStorageVersion: Persisted<string | undefined> = persisted(
 	'local-storage-version',
@@ -205,7 +215,6 @@ export const resetStates = async () => {
 
 	opacity.set(DEFAULT_OPACITY);
 
-	cacheBlockSizeKb.set(DEFAULT_CACHE_BLOCK_SIZE_KB);
 	cacheMaxBytesMb.set(DEFAULT_CACHE_MAX_BYTES_MB);
 	gpuCacheMb.set(DEFAULT_GPU_CACHE_MB);
 

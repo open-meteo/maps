@@ -334,9 +334,14 @@ const currentOmPath = (): OmPath | undefined => {
  * Build the om:// source URL (without protocol prefix) for one chart source.
  * The path part (domain/model run/time) and the global render params are
  * shared by all sources; variable and vector flags are per source. The path
- * is the main map's unless given (the compare map reads another domain).
+ * is the main map's unless given (the compare map reads another domain), at
+ * its selected time unless `time` names another one.
  */
-export const getOmUrlForSource = (source: ChartSource, path?: OmPath): string | undefined => {
+export const getOmUrlForSource = (
+	source: ChartSource,
+	path?: OmPath,
+	time?: Date
+): string | undefined => {
 	// A path that is given is the compare map's. The EPS siblings belong to the
 	// main model, so the other half leaves cross-domain sources out.
 	if (path && source.domain) return undefined;
@@ -347,6 +352,7 @@ export const getOmUrlForSource = (source: ChartSource, path?: OmPath): string | 
 
 	path ??= currentOmPath();
 	if (!path) return undefined;
+	if (time) path = { ...path, time };
 	const domain = eps?.domain ?? path.domain;
 	const base = `${BASE_URI}/${domain}`;
 	const modelRun = eps?.referenceTime ?? path.modelRun;
