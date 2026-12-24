@@ -108,12 +108,11 @@ export const buildRenderState = (
 	const rasterBefore = preferences.hillshade ? HILLSHADE_LAYER : BEFORE_LAYER_RASTER;
 	const vectorBefore = preferences.clipWater ? BEFORE_LAYER_VECTOR_WATER_CLIP : BEFORE_LAYER_VECTOR;
 
-	const gpuRender = get(gpuRenderOptions);
 	// CPU rendering: every channel goes through the tile pipeline; no GPU slot
 	// is created at all.
 	const cpu = get(activeRenderer) === 'cpu';
 	// Without float render targets the particle pass cannot draw: the animated
-	// wind style falls back to plain GPU arrows and the rain streaks stay off.
+	// wind style falls back to plain GPU arrows.
 	const particlesSupported = detectGpuSupport().particles;
 	const rasters: GpuRasterSlotSpec[] = [];
 	const vectors: FrameChannel[] = [];
@@ -180,22 +179,6 @@ export const buildRenderState = (
 				particles: gpuParticleConfig(vectorOptions, dark, source.variable)
 			});
 		}
-		if (
-			!cpu &&
-			particlesSupported &&
-			gpuRender.rainAnimation &&
-			source.raster &&
-			RAIN_VARIABLES.test(source.variable)
-		) {
-			rasters.push({
-				key: `${sourceKey(source)}:rain`,
-				url,
-				opacity: source.opacity ?? 1,
-				beforeLayer: source.inlineVectors ? rasterBefore : vectorBefore,
-				raster: false,
-				particles: rainParticleConfig(dark)
-			});
-		}
 		// Contour lines render in-shader (they morph with the temporal blend and
 		// have no tile seams); the CPU channel below only contributes the labels.
 		if (source.contours && !cpu) {
@@ -257,9 +240,6 @@ const gpuContourStyle = (lineWidth: number | undefined, dark: boolean): GpuConto
 		moduli: levels.slice(1).map((level) => level.modulo) as [number, number, number]
 	};
 };
-
-/** Raster variables that can carry the decorative rain-streak overlay. */
-const RAIN_VARIABLES = /^(precipitation|rain|showers)/;
 
 /**
  * Viewport scale for the particle presentation: the count and stroke width
@@ -361,23 +341,6 @@ const gpuParticleConfig = (
 	}
 	return base;
 };
-
-/** Rain streaks: falling dashes whose alpha follows the precipitation field.
- *  Scaled by the same viewport law as the flow particles. */
-const rainParticleConfig = (dark: boolean): GpuParticleConfig => ({
-	count: Math.round(4000 * particleViewportScale()),
-	mode: 'rain',
-	shape: 'dash',
-	sizePx: 1.1 * Math.sqrt(particleViewportScale()),
-	dashLengthPx: 11 * Math.sqrt(particleViewportScale()),
-	speedPxPerSec: 130,
-	maxAgeSec: 0.9,
-	fadeOpacity: 0.35,
-	rainRefValue: 1.5,
-	minZoom: 4,
-	color: dark ? [0.75, 0.85, 1] : [0.25, 0.35, 0.55],
-	opacity: 0.7
-});
 
 const gpuArrowConfig = (scale: number, packing: number, dark: boolean): GpuArrowConfig => ({
 	spacingPx: windIconSpacing('arrow', scale, packing) * GPU_ARROW_SPACING,
