@@ -82,8 +82,10 @@ export const DEFAULT_INTERPOLATION = 'linear' as const;
 // Interpolate colours between colour-scale breakpoints instead of hard bands.
 export const DEFAULT_COLOR_BLEND = false;
 
-// Cache defaults (in KB and MB for UI display)
-export const DEFAULT_CACHE_BLOCK_SIZE_KB = 32;
+// Block size of the local data cache. Fixed rather than a setting: 32 KiB is
+// the best middle way for most uses.
+export const CACHE_BLOCK_SIZE_KB = 32;
+// Cache default (in MB for UI display)
 export const DEFAULT_CACHE_MAX_BYTES_MB = 400;
 
 // Measured HTTP/2 overhead per range request (~1342 bytes: HPACK headers + framing).
