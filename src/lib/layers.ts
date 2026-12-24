@@ -583,6 +583,30 @@ const applyFadeMs = (): void => {
 	compareFrames?.setDissolveMs(fadeMs);
 };
 
+/**
+ * Hold the GPU rasters of the active chart between two timesteps, their data
+ * values blended at `factor` (0 = `from`, 1 = `to`): a drag on the time
+ * slider shows the times in between. Everything else (vector frame, popup,
+ * compare map) keeps following the selected time. False when there is
+ * nothing to hold: CPU rendering, or the temporal blend switched off.
+ */
+export const holdRastersBetween = (from: Date, to: Date, factor: number): boolean => {
+	if (!gpuRasters || !get(gpuRenderOptions).temporalBlend) return false;
+	const rastersAt = (time: Date): GpuRasterSlotSpec[] =>
+		buildRenderState(undefined, (source) => getOmUrlForSource(source, undefined, time))?.rasters ??
+		[];
+	const toRasters = rastersAt(to);
+	if (toRasters.length === 0) return false;
+	gpuRasters.hold(rastersAt(from), toRasters, factor);
+	return true;
+};
+
+/** End the hold: the rasters settle on the selected time. */
+export const releaseRasterHold = (): void => {
+	gpuRasters?.release();
+	changeOMfileURL();
+};
+
 /** Hand over the compare map's render paths, or none once they are gone. */
 export const followCompareRenderPaths = (
 	rasters?: GpuRasterManager,
