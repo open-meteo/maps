@@ -34,7 +34,7 @@
 		"@internationalized/date": "^3.12.4",
 		"@lucide/svelte": "^1.89.0",
 		"@openmeteo/file-reader": "^0.0.21",
-		"@openmeteo/weather-map-layer": "^0.3.4",
+		"@openmeteo/weather-map-layer": "github:open-meteo/weather-map-layer#def0dca484ffd37c75971acc5c1db5ffcb8e2d69",
 		"@sveltejs/adapter-static": "^4.0.1",
 		"@sveltejs/kit": "^3.5.2",
 		"@sveltejs/load-config": "^0.2.3",
