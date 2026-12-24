@@ -6,6 +6,7 @@ import {
 	LEVEL_REGEX,
 	LEVEL_UNIT_REGEX,
 	domainOptions,
+	isSeamlessDomain,
 	variableAvailable,
 	variableOptions
 } from '@openmeteo/weather-map-layer';
@@ -14,6 +15,7 @@ import { type Persisted, persisted } from 'svelte-persisted-store';
 import { browser } from '$app/env';
 
 import { DEFAULT_DOMAIN, DEFAULT_VARIABLE } from '#lib/constants.js';
+import { RAIN_SNOW, RAIN_SNOW_LABEL, hasPhaseInputs } from '#lib/precipitation-phase/model.js';
 
 import { metaJson } from './time';
 
@@ -38,17 +40,20 @@ export const variable = persisted('variable', defaultVariable);
  * precipitation rates), which the metadata never lists. The label dictionary
  * is the candidate list, since the rules match by pattern.
  */
-export const availableVariablesFor = (meta: DomainMetaDataJson): string[] => {
+export const availableVariablesFor = (meta: DomainMetaDataJson, domainValue: string): string[] => {
 	const stored = new Set(meta.variables);
+	const concrete = domainOptions.find(({ value }) => value === domainValue);
+	const phase =
+		concrete && !isSeamlessDomain(concrete) && hasPhaseInputs(stored) ? [RAIN_SNOW] : [];
 	const derivable = variableOptions
 		.map(({ value }) => value)
 		.filter((value) => !stored.has(value) && variableAvailable(value, stored));
-	return [...meta.variables, ...derivable];
+	return [...meta.variables, ...derivable, ...phase];
 };
 
 /** The active domain's `availableVariablesFor`; undefined until the metadata has loaded. */
-export const availableVariables = derived(metaJson, ($metaJson) =>
-	$metaJson ? availableVariablesFor($metaJson) : undefined
+export const availableVariables = derived([metaJson, domain], ([$metaJson, $domain]) =>
+	$metaJson ? availableVariablesFor($metaJson, $domain) : undefined
 );
 
 export const selectedDomain = derived(domain, ($domain) => {
@@ -61,6 +66,7 @@ export const selectedDomain = derived(domain, ($domain) => {
 });
 
 export const selectedVariable = derived(variable, ($variable) => {
+	if ($variable === RAIN_SNOW) return { value: $variable, label: RAIN_SNOW_LABEL };
 	const object = variableOptions.find(({ value }) => value === $variable);
 	if (object) {
 		return object;

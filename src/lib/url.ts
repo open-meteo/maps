@@ -57,6 +57,7 @@ import {
 	serializeClipCountriesParam
 } from './clipping';
 import { BASE_URI, fmtModelRun, fmtSelectedTime, hashValue } from './helpers';
+import { RAIN_SNOW, precipitationInterval } from './precipitation-phase/model';
 import { clippingCountryCodes } from './stores/clipping';
 import { omProtocolSettings } from './stores/om-protocol-settings';
 import { formatUTCDateTime, parseISOWithoutTimezone } from './time-format';
@@ -344,32 +345,41 @@ export const getOmUrlForSource = (source: ChartSource, path?: OmPath): string | 
 	result += `?variable=${source.variable}`;
 	// A rate is the stored sum over the file's time step: the layer's rule
 	// needs the step length, which only the run's valid times give
-	if (variableUsesDeltaTime(source.variable)) {
+	const phase = source.variable === RAIN_SNOW;
+	if (phase || variableUsesDeltaTime(source.variable)) {
 		const step = deltaTimeHoursAt(selectedTime, path.validTimes);
-		if (step) result += `&delta_time_hours=${step}`;
+		if (phase) {
+			const leadHours = (selectedTime.getTime() - modelRun.getTime()) / 3_600_000;
+			result += `&delta_time_hours=${precipitationInterval(domain, leadHours, step ?? 1)}`;
+		} else if (step) result += `&delta_time_hours=${step}`;
 	}
 
 	if (mode.current === 'dark') result += '&dark=true';
-	const vectorOptions = get(vO);
-	if (vectorOptions.grid) result += '&grid=true';
-	if (source.arrows) {
-		result += '&arrows=true';
-		// 'particles' is a maps-only style (the GPU particle pass); the om URL
-		// grammar only knows the icon alphabets, so it falls back to arrows.
-		const omArrowStyle = vectorOptions.arrowStyle === 'barb' ? 'barb' : 'arrow';
-		if (omArrowStyle !== 'arrow') result += `&arrow_style=${omArrowStyle}`;
+	if (phase) {
+		if (!source.raster) result += '&phase_fill=false';
+		if (source.contours) result += '&contours=true';
+	} else {
+		const vectorOptions = get(vO);
+		if (vectorOptions.grid) result += '&grid=true';
+		if (source.arrows) {
+			result += '&arrows=true';
+			// 'particles' is a maps-only style (the GPU particle pass); the om URL
+			// grammar only knows the icon alphabets, so it falls back to arrows.
+			const omArrowStyle = vectorOptions.arrowStyle === 'barb' ? 'barb' : 'arrow';
+			if (omArrowStyle !== 'arrow') result += `&arrow_style=${omArrowStyle}`;
+		}
+		if (source.contours) {
+			result += '&contours=true';
+			if (source.contourInterval !== undefined) result += `&intervals=${source.contourInterval}`;
+		}
+
+		const tileSize = get(tS);
+		if (tileSize !== 256) result += `&tile_size=${tileSize}`;
 	}
-	if (source.contours) result += '&contours=true';
-	if (source.contours && source.contourInterval !== undefined)
-		result += `&intervals=${source.contourInterval}`;
-
-	const tileSize = get(tS);
-	if (tileSize !== 256) result += `&tile_size=${tileSize}`;
-
 	const interpolation = get(iP);
 	if (interpolation !== 'linear') result += `&interpolation=${interpolation}`;
 
-	if (get(cB)) result += `&color_blend=true`;
+	if (get(cB)) result += '&color_blend=true';
 
 	const omProtocolSettingsState = get(omProtocolSettings);
 	if (
