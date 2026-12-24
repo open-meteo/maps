@@ -7,7 +7,7 @@ import { persisted } from 'svelte-persisted-store';
 import { browser } from '$app/env';
 
 import {
-	DEFAULT_CACHE_BLOCK_SIZE_KB,
+	CACHE_BLOCK_SIZE_KB,
 	DEFAULT_CACHE_MAX_BYTES_MB,
 	DEFAULT_GPU_CACHE_MB,
 	HTTP_OVERHEAD_BYTES
@@ -29,7 +29,6 @@ export const customColorScales = persisted<Record<string, RenderableColorScale>>
 	{}
 );
 
-export const cacheBlockSizeKb = persisted('cache-block-size-kb', DEFAULT_CACHE_BLOCK_SIZE_KB);
 export const cacheMaxBytesMb = persisted('cache-max-bytes-mb', DEFAULT_CACHE_MAX_BYTES_MB);
 // VRAM budget for the GPU layers' value-texture cache, and the RAM budget of
 // the decoded data behind those textures (see preferences.ts): more keeps
@@ -49,7 +48,7 @@ const initialCustomColorScales = get(customColorScales);
 
 function blockCacheOptions() {
 	return {
-		blockSize: get(cacheBlockSizeKb) * 1024 - HTTP_OVERHEAD_BYTES,
+		blockSize: CACHE_BLOCK_SIZE_KB * 1024 - HTTP_OVERHEAD_BYTES,
 		cacheName: 'open-meteo-maps-cache-v1',
 		memCacheTtlMs: 1000,
 		maxBytes: get(cacheMaxBytesMb) * 1024 * 1024
