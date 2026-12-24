@@ -520,8 +520,7 @@
 						slow down rendering.
 					</div>
 					<div>
-						<b>Cache</b> - Block size and maximum size of the local data cache. Both take effect after
-						a reload.
+						<b>Cache</b> - Maximum size of the local data cache. Takes effect after a reload.
 					</div>
 					<div>
 						<b>Data endpoint</b> - Which server the weather data is requested from, optionally a custom
