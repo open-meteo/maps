@@ -69,6 +69,22 @@ describe('urlParamsToPreferences', () => {
 		expect(get((await import('#lib/stores/compare.js')).compareSplit)).toBe(0.5);
 	});
 
+	it('opens an older link on the domains its models go by', async () => {
+		const { sources, params } = await open(
+			'?domain=dwd_icon_d2&compare=dwd_icon&sources=temperature_2m,precipitation_probability@dwd_icon_d2_eps'
+		);
+		const { domain } = await import('#lib/stores/variables.js');
+		const { compareDomain } = await import('#lib/stores/compare.js');
+		expect(get(domain)).toBe('dwd_icon_d2_native');
+		expect(get(compareDomain)).toBe('dwd_icon_global_native');
+		expect(sources[1].domain).toBe('dwd_icon_d2_eps_native');
+		expect(params.get('domain')).toBe('dwd_icon_d2_native');
+		expect(params.get('compare')).toBe('dwd_icon_global_native');
+		expect(params.get('sources')).toBe(
+			'temperature_2m,precipitation_probability@dwd_icon_d2_eps_native'
+		);
+	});
+
 	it('leaves the defaults alone', async () => {
 		await open('?contours=true&interval=5');
 		const { defaultVectorOptions } = await import('#lib/stores/vector.js');

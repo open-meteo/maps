@@ -40,7 +40,12 @@ import {
 	url as u
 } from '#lib/stores/preferences.js';
 import { modelRun as mR, modelRunLocked as mRL, metaJson, time } from '#lib/stores/time.js';
-import { domain as d, isKnownDomain, variable as v } from '#lib/stores/variables.js';
+import {
+	currentDomainValue,
+	domain as d,
+	isKnownDomain,
+	variable as v
+} from '#lib/stores/variables.js';
 import {
 	VALID_WIND_STYLES,
 	type WindStyle,
@@ -170,9 +175,11 @@ export const urlParamsToPreferences = () => {
 		url.searchParams.set('renderer', get(rD));
 	}
 
-	const domain = params.get('domain');
+	const domainParam = params.get('domain');
+	const domain = domainParam && currentDomainValue(domainParam);
 	if (domain && isKnownDomain(domain)) {
 		d.set(domain);
+		if (domain !== domainParam) url.searchParams.set('domain', domain);
 	} else {
 		if (domain) {
 			toast('Unknown domain: ' + domain);
@@ -183,11 +190,13 @@ export const urlParamsToPreferences = () => {
 		}
 	}
 
-	const compare = params.get('compare');
+	const compareParam = params.get('compare');
+	const compare = compareParam && currentDomainValue(compareParam);
 	const storedCompare = get(compareDomain);
 	if (compare) {
 		if (domainOptions.some(({ value }) => value === compare)) {
 			compareDomain.set(compare);
+			if (compare !== compareParam) url.searchParams.set('compare', compare);
 		} else {
 			toast('Unknown compare domain: ' + compare);
 		}
@@ -264,7 +273,11 @@ export const urlParamsToPreferences = () => {
 	// plain chart is built from those persisted defaults.
 	const sourcesRaw = params.get('sources');
 	const chartRaw = params.get('chart');
-	const parsedSources = sourcesRaw ? parseSources(sourcesRaw) : undefined;
+	const parsedSources = sourcesRaw
+		? parseSources(sourcesRaw)?.map((source) =>
+				source.domain ? { ...source, domain: currentDomainValue(source.domain) } : source
+			)
+		: undefined;
 	const chartPresetFromUrl = chartRaw ? getChartPreset(chartRaw) : undefined;
 	if (sourcesRaw && !parsedSources) toast('Invalid sources parameter, ignoring it.');
 	if (chartRaw && !chartPresetFromUrl) toast('Unknown chart: ' + chartRaw);
