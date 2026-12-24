@@ -1,6 +1,6 @@
 /**
  * Native ICON grids loading right now: their cell centres are a separate
- * file of up to 9 MB, downloaded once and then triangulated (seconds for the
+ * file of up to 2.5 MB, downloaded once and then triangulated (seconds for the
  * global grid) before the first frame, so the page shows that progress
  * instead of the spinner.
  */
