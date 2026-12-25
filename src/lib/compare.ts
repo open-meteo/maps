@@ -345,10 +345,9 @@ const warnMissingVariables = (domainValue: string, missing: string[]): void => {
 export const prepareCompareFrame = (): ((barrier?: CommitBarrier) => void) | undefined => {
 	const domainValue = get(compareDomain);
 	const meta = get(compareMeta);
-	const domain = domainOptions.find(({ value }) => value === domainValue);
 	const frames = frameManager;
 	const rasters = gpuRasters;
-	if (!frames || !rasters || !domainValue || !domain || !meta) return undefined;
+	if (!frames || !rasters || !domainValue || !meta) return undefined;
 
 	const validTimes = meta.valid_times.map((validTime) => new Date(validTime));
 	const nearest = findTimeStep(get(time), validTimes) ?? validTimes[0];
@@ -369,11 +368,7 @@ export const prepareCompareFrame = (): ((barrier?: CommitBarrier) => void) | und
 		time: nearest,
 		validTimes: meta.valid_times
 	};
-	const renderState = buildRenderState(
-		sources,
-		(source) => getOmUrlForSource(source, path),
-		domain
-	);
+	const renderState = buildRenderState(sources, (source) => getOmUrlForSource(source, path));
 	updateCompareBorders();
 	if (!renderState) return undefined;
 	return (barrier) => {
