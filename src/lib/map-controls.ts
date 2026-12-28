@@ -14,11 +14,18 @@ import { mode } from 'mode-watcher';
 import { selectedLocation } from '#lib/stores/location.js';
 import { map as m } from '#lib/stores/map.js';
 import { omProtocolSettings } from '#lib/stores/om-protocol-settings.js';
-import { defaultPreferences, preferences as p } from '#lib/stores/preferences.js';
+import {
+	basemap,
+	defaultPreferences,
+	imageryLabels,
+	imageryOpacity,
+	preferences as p
+} from '#lib/stores/preferences.js';
 import { domain as d } from '#lib/stores/variables.js';
 
 import { BEFORE_LAYER_RASTER, HILLSHADE_LAYER } from '#lib/constants.js';
 
+import { setImageryOpacity, withImagery } from './basemap';
 import { reloadCompareStyle } from './compare';
 import { addOmFileLayers } from './layers';
 import { LOCATION_ZOOM, clearLocation } from './location';
@@ -71,6 +78,10 @@ export const createMap = async (container: HTMLElement) => {
 	m.set(map);
 
 	setMapControlSettings();
+
+	// The slider moves the imagery of the style on the map; a style loaded
+	// later reads the store itself
+	imageryOpacity.subscribe((opacity) => setImageryOpacity(map, opacity));
 
 	// update bounds when new tiles are requested, to trigger new data ranges loading if necessary
 	map.on('dataloading', () => {
@@ -176,7 +187,10 @@ export const getStyle = async () => {
 		`https://static-assets.open-meteo.com/map-assets/styles/minimal-planet-maps${appliedStyleMode === 'dark' ? '-dark' : ''}${preferences.clipWater ? '-water-clip' : ''}.json`
 	).then((r) => r.json());
 
-	return preferences.globe ? { ...style, projection: { type: 'globe' } } : style;
+	const projected = preferences.globe ? { ...style, projection: { type: 'globe' } } : style;
+	return get(basemap) === 'imagery'
+		? withImagery(projected, { opacity: get(imageryOpacity), labels: get(imageryLabels) })
+		: projected;
 };
 
 export const terrainHandler = () => {

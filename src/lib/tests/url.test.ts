@@ -22,6 +22,16 @@ const open = async (search: string) => {
 };
 
 describe('urlParamsToPreferences', () => {
+	it('takes the basemap from the link, and ignores one it does not know', async () => {
+		await open('?basemap=imagery');
+		const { basemap } = await import('#lib/stores/preferences.js');
+		expect(get(basemap)).toBe('imagery');
+
+		await open('?basemap=moon');
+		const fresh = await import('#lib/stores/preferences.js');
+		expect(get(fresh.basemap)).toBe('map');
+	});
+
 	it('turns grid points on from the link', async () => {
 		const { vectorOptions } = await open('?grid=true');
 		expect(vectorOptions.grid).toBe(true);

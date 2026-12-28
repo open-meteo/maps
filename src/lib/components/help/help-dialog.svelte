@@ -493,6 +493,11 @@
 						breakpoints. Whether a variable draws contours is toggled in the chart editor.
 					</div>
 					<div>
+						<b>Basemap</b> - What the weather is drawn over: the plain map, or aerial and satellite imagery.
+						The imagery can be faded towards the map beneath it, and keeps the borders and labels of the
+						map on top unless they are switched off.
+					</div>
+					<div>
 						<b>Clip Water</b> - Overlay the oceans over the generated tiles. Makes sense for certain variables
 						like 'Soil Temperature' where values in the oceans don't represent anything
 					</div>
