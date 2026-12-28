@@ -7,15 +7,13 @@
  * hours are discovered by listing the bucket, and the variable list comes
  * from a time step's index.
  */
+import { type Domain, type DomainMetaDataJson, domainOptions } from '@openmeteo/weather-map-layer';
 import {
-	type Domain,
-	type DomainMetaDataJson,
-	domainOptions,
 	ecmwfStoredVariables,
 	gfsStoredVariables,
 	parseEcmwfIndex,
 	parseGribIndex
-} from '@openmeteo/weather-map-layer';
+} from '@openmeteo/weather-map-layer/grib';
 
 import { MILLISECONDS_PER_DAY, MILLISECONDS_PER_HOUR } from './constants';
 import { pad } from './helpers';
