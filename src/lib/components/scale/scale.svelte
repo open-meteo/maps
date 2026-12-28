@@ -45,7 +45,7 @@
 {#if $preferences.showScale}
 	<div
 		class="absolute z-60 {!desktop.current
-			? 'bottom-22.5'
+			? 'bottom-29.75'
 			: 'bottom-2.5'} left-2.5 flex items-end gap-0.5"
 	>
 		{#each legends as variables (variables[0])}

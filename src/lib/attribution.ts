@@ -4,9 +4,8 @@
 import { browser } from '$app/env';
 
 const RAISED_CLASS = 'attrib-raised';
-// The chevron buttons stick out 28px on each side of the time selector's
-// border box, plus a little breathing room.
-const OVERLAP_MARGIN = 36;
+// Breathing room between the attribution and the time selector's shadow.
+const OVERLAP_MARGIN = 12;
 
 let resizeObserver: ResizeObserver | undefined;
 let listenerController: AbortController | undefined;
