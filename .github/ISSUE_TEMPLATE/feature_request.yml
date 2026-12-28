@@ -1,0 +1,27 @@
+name: Feature request
+description: Something maps.open-meteo.com should show or do that it does not yet.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to see?
+      description: Describe it the way you would use it. A sketch or a link to something similar is welcome.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: What would it help you with?
+      description: The situation you are in when you miss it. This often decides how it gets built.
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where does it belong?
+      description: The weather on the map is drawn by the weather-map-layer library, everything around it by this app. A request for the drawing itself is moved to the library when needed.
+      options:
+        - In the app around the map (menus, settings, time selector, search, popup, keyboard, page address)
+        - In the weather drawn on the map (colours, arrows, contour lines, particles, new models or variables)
+        - Not sure
+    validations:
+      required: true

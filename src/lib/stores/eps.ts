@@ -14,9 +14,9 @@ import type { ChartSource } from '#lib/chart-types.js';
 
 /** EPS sibling domain per deterministic domain. */
 export const EPS_SIBLINGS: Record<string, string> = {
-	dwd_icon: 'dwd_icon_eps',
-	dwd_icon_eu: 'dwd_icon_eu_eps',
-	dwd_icon_d2: 'dwd_icon_d2_eps',
+	dwd_icon_global_native: 'dwd_icon_global_eps_native',
+	dwd_icon_eu_native: 'dwd_icon_eu_eps_native',
+	dwd_icon_d2_native: 'dwd_icon_d2_eps_native',
 	ncep_gfs025: 'ncep_gefs025',
 	ncep_gfs013: 'ncep_gefs025'
 };
@@ -25,7 +25,7 @@ export const EPS_SIBLINGS: Record<string, string> = {
 export const EPS_VARIABLE = 'precipitation_probability';
 
 export interface EpsMeta {
-	/** The EPS domain, e.g. `dwd_icon_eps`. */
+	/** The EPS domain, e.g. `ncep_gefs025`. */
 	domain: string;
 	/** The EPS domain's own latest model run (its cycle can differ). */
 	referenceTime: Date;

@@ -20,12 +20,32 @@ import { metaJson } from './time';
 export const isKnownDomain = (value: string) =>
 	domainOptions.some((domainOption) => domainOption.value === value);
 
+// Values of older links and stored state whose model goes by another value:
+// the ICON models are only served on their native grids. Their composite has
+// no native counterpart and opens the global model.
+const RENAMED_DOMAINS: Record<string, string> = {
+	dwd_icon: 'dwd_icon_global_native',
+	dwd_icon_eu: 'dwd_icon_eu_native',
+	dwd_icon_d2: 'dwd_icon_d2_native',
+	dwd_icon_eps: 'dwd_icon_global_eps_native',
+	dwd_icon_eu_eps: 'dwd_icon_eu_eps_native',
+	dwd_icon_d2_eps: 'dwd_icon_d2_eps_native',
+	dwd_icon_seamless: 'dwd_icon_global_native'
+};
+
+/** The value a domain goes by: its own while it exists, else the one it was renamed to. */
+export const currentDomainValue = (value: string) =>
+	isKnownDomain(value) ? value : (RENAMED_DOMAINS[value] ?? value);
+
 export const defaultDomain = DEFAULT_DOMAIN;
 // A stored domain can outlive its definition (a removed model, a preview build
 // with other domains). Nearly every element reads the domain, so an unknown
 // one is replaced on read instead of breaking them all.
 export const domain = persisted('domain', defaultDomain, {
-	beforeRead: (stored) => (isKnownDomain(stored) ? stored : defaultDomain)
+	beforeRead: (stored) => {
+		const value = currentDomainValue(stored);
+		return isKnownDomain(value) ? value : defaultDomain;
+	}
 });
 
 export const defaultVariable = DEFAULT_VARIABLE;

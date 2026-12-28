@@ -5,9 +5,7 @@ export const defaultGpuRenderOptions = {
 	 * Morph timestep changes as an in-shader value blend. Off = every commit
 	 * snaps directly once all layers of the batch are loaded.
 	 */
-	temporalBlend: true,
-	/** Decorative falling-streak overlay on precipitation rasters. */
-	rainAnimation: false
+	temporalBlend: true
 };
 
 /** GPU rendering options from the settings pane. */

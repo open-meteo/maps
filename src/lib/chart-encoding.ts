@@ -16,7 +16,7 @@ import type { ChartPreset, ChartSource } from '#lib/chart-types.js';
 
 /**
  * Unique identity of a source within a chart: variable plus optional domain
- * (`temperature_2m` / `temperature_2m@dwd_icon_eps`). Used as URL merge key,
+ * (`temperature_2m` / `temperature_2m@ncep_gefs025`). Used as URL merge key,
  * render-channel key and popup lookup key; contains no colon.
  */
 export const sourceKey = (source: Pick<ChartSource, 'variable' | 'domain'>): string =>
