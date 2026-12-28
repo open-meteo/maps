@@ -45,7 +45,6 @@ import { mirrorLocationMarker } from '#lib/location.js';
 import { addHillshadeLayer, addTerrainSource, getStyle } from '#lib/map-controls.js';
 import { refreshPopup, setPopupCompareHost } from '#lib/popup.js';
 import { findTimeStep } from '#lib/time-utils.js';
-import { getOmUrlForSource } from '#lib/url.js';
 
 import type { CommitBarrier } from '#lib/commit-barrier.js';
 
@@ -354,7 +353,7 @@ export const prepareCompareFrame = (): ((barrier?: CommitBarrier) => void) | und
 	if (!nearest) return undefined;
 	compareTime.set(new Date(nearest));
 
-	const available = availableVariablesFor(meta);
+	const available = availableVariablesFor(meta, domainValue);
 	const all = get(chartSources);
 	const sources = all.filter(({ variable }) => available.includes(variable));
 	warnMissingVariables(
@@ -368,7 +367,7 @@ export const prepareCompareFrame = (): ((barrier?: CommitBarrier) => void) | und
 		time: nearest,
 		validTimes: meta.valid_times
 	};
-	const renderState = buildRenderState(sources, (source) => getOmUrlForSource(source, path));
+	const renderState = buildRenderState(sources, path);
 	updateCompareBorders();
 	if (!renderState) return undefined;
 	return (barrier) => {

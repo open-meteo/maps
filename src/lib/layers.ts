@@ -31,7 +31,11 @@ import { map as m } from '#lib/stores/map.js';
 import { activeRenderer, gpuFailed } from '#lib/stores/preferences.js';
 import { loading, opacity, preferences as p } from '#lib/stores/preferences.js';
 import { modelRun, time } from '#lib/stores/time.js';
-import { selectedDomain, variable as variableStore } from '#lib/stores/variables.js';
+import {
+	availableVariables,
+	selectedDomain,
+	variable as variableStore
+} from '#lib/stores/variables.js';
 import { type VectorOptions, vectorOptions as vO } from '#lib/stores/vector.js';
 
 import { windIconSizePx, windIconSpacing } from '#lib/arrow-sizing.js';
@@ -56,8 +60,10 @@ import { isPrefetched } from '#lib/prefetch.js';
 
 import { prepareCompareFrame, updateCompareBorders } from './compare';
 import { refreshPopup } from './popup';
+import { RAIN_SNOW } from './precipitation-phase/model';
+import { PHASE_PROTOCOL } from './precipitation-phase/protocol';
 import { gpuCacheMb, omProtocolSettings } from './stores/om-protocol-settings';
-import { getOmUrlForSource } from './url';
+import { type OmPath, getOmUrlForSource } from './url';
 
 import type { ChartSource } from '#lib/chart-types.js';
 import type { ClippingOptions } from '@openmeteo/weather-map-layer';
@@ -94,13 +100,14 @@ export interface RenderState {
 }
 
 /**
- * Build the render state for `sources`, or undefined while not ready. `urlFor`
- * resolves a source's om URL: the main map's path by default, the compare map
- * passes its own domain and time. Both maps draw with the active renderer.
+ * The compare map passes its own domain and time. Both maps supply the
+ * sources available for their run. `time` names another time than the
+ * path's: the steps a scrub holds the map between.
  */
 export const buildRenderState = (
-	sources: ChartSource[] = get(chartSources),
-	urlFor: (source: ChartSource) => string | undefined = getOmUrlForSource
+	sources: ChartSource[],
+	path?: OmPath,
+	time?: Date
 ): RenderState | undefined => {
 	const preferences = get(p);
 	const vectorOptions = get(vO);
@@ -116,13 +123,31 @@ export const buildRenderState = (
 	const particlesSupported = detectGpuSupport().particles;
 	const rasters: GpuRasterSlotSpec[] = [];
 	const vectors: FrameChannel[] = [];
+	let tileRasters = cpu;
 	for (const source of sources) {
-		const omUrl = urlFor(source);
+		const omUrl = getOmUrlForSource(source, path, time);
 		// A cross-domain (EPS) source is skipped rather than fatal while its
 		// sibling metadata loads; the epsMeta subscription re-renders then.
 		if (!omUrl) {
 			if (source.domain) continue;
 			return undefined;
+		}
+		const rasterOpacity = getRasterOpacity() * (source.opacity ?? 1);
+		if (source.variable === RAIN_SNOW) {
+			if (!source.raster && !source.contours) continue;
+			// The phase worker paints the boundary into its tile. FrameManager
+			// raises tiles above GPU fills, so keep subsequent fills in this frame
+			// to preserve chart order. A standalone boundary is a vector overlay.
+			if (source.raster || source.inlineVectors) tileRasters = true;
+			vectors.push(
+				rasterChannel(
+					sourceKey(source),
+					`${PHASE_PROTOCOL}://${omUrl}`,
+					source.raster ? rasterOpacity : (source.opacity ?? 1),
+					source.raster || source.inlineVectors ? rasterBefore : vectorBefore
+				)
+			);
+			continue;
 		}
 		const url = 'om://' + omUrl;
 
@@ -139,20 +164,13 @@ export const buildRenderState = (
 				(vectorOptions.arrowStyle === 'particles' && !particlesSupported));
 		const cpuArrows = !!source.arrows && !gpuArrows && !gpuParticles;
 
-		if (source.raster && cpu) {
-			vectors.push(
-				rasterChannel(
-					sourceKey(source),
-					url,
-					getRasterOpacity() * (source.opacity ?? 1),
-					rasterBefore
-				)
-			);
+		if (source.raster && tileRasters) {
+			vectors.push(rasterChannel(sourceKey(source), url, rasterOpacity, rasterBefore));
 		} else if (source.raster) {
 			rasters.push({
 				key: sourceKey(source),
 				url,
-				opacity: getRasterOpacity() * (source.opacity ?? 1),
+				opacity: rasterOpacity,
 				beforeLayer: rasterBefore,
 				raster: true
 			});
@@ -464,7 +482,7 @@ export const changeOMfileURL = (): void => {
 	// `undefined` means a source is not ready yet; an empty state means the
 	// chart deliberately draws nothing, which removes the GPU layers and
 	// commits an empty vector frame
-	const renderState = buildRenderState();
+	const renderState = buildRenderState(drawableSources());
 	if (!renderState) {
 		showCompare?.();
 		return;
@@ -547,6 +565,12 @@ const applyFadeMs = (): void => {
 	compareFrames?.setDissolveMs(fadeMs);
 };
 
+/** The chart's sources the main map's run can draw: rain and snow only where the run has it. */
+const drawableSources = (): ChartSource[] =>
+	get(chartSources).filter(
+		({ variable }) => variable !== RAIN_SNOW || get(availableVariables)?.includes(variable)
+	);
+
 /**
  * Hold the GPU rasters of the active chart between two timesteps, their data
  * values blended at `factor` (0 = `from`, 1 = `to`): a drag on the time
@@ -556,9 +580,9 @@ const applyFadeMs = (): void => {
  */
 export const holdRastersBetween = (from: Date, to: Date, factor: number): boolean => {
 	if (!gpuRasters || !get(gpuRenderOptions).temporalBlend) return false;
+	const sources = drawableSources();
 	const rastersAt = (time: Date): GpuRasterSlotSpec[] =>
-		buildRenderState(undefined, (source) => getOmUrlForSource(source, undefined, time))?.rasters ??
-		[];
+		buildRenderState(sources, undefined, time)?.rasters ?? [];
 	const toRasters = rastersAt(to);
 	if (toRasters.length === 0) return false;
 	gpuRasters.hold(rastersAt(from), toRasters, factor);

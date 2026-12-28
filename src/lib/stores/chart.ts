@@ -4,8 +4,9 @@ import { variableHasDirections } from '@openmeteo/weather-map-layer';
 import { persisted } from 'svelte-persisted-store';
 
 import { cloneSources, matchPreset, sourceKey, sourcesEqual } from '#lib/chart-encoding.js';
-import { getChartPreset } from '#lib/chart-presets.js';
+import { getChartPreset, rainSnowSource } from '#lib/chart-presets.js';
 import { DEFAULT_VARIABLE } from '#lib/constants.js';
+import { RAIN_SNOW } from '#lib/precipitation-phase/model.js';
 
 import { variable } from './variables';
 import { vectorOptions } from './vector';
@@ -35,6 +36,7 @@ export const pickPrimaryVariable = (chart: ChartState): string => pickPrimarySou
 
 /** A single-source chart for `v`, applying the persisted vector defaults. */
 export const plainChartFor = (v: string): ChartState => {
+	if (v === RAIN_SNOW) return chartFromSources([{ ...rainSnowSource }]);
 	const vo = get(vectorOptions);
 	const source: ChartSource = { variable: v, raster: true };
 	if (vo.contours) {
@@ -106,7 +108,7 @@ export const applyContourIntervalToActiveChart = (): void => {
 	const chart = get(activeChart);
 	if (chart.sources.length !== 1 || chart.presetId || chart.name) return;
 	const [source] = cloneSources(chart.sources);
-	if (!source.contours) return;
+	if (source.variable === RAIN_SNOW || !source.contours) return;
 	const { breakpoints, contourInterval } = get(vectorOptions);
 	if (breakpoints) delete source.contourInterval;
 	else source.contourInterval = contourInterval;
@@ -160,6 +162,11 @@ export const addSource = (v: string): void => {
 	const chart = get(activeChart);
 	if (chart.sources.some((source) => sourceKey(source) === v)) return;
 	const sources = cloneSources(chart.sources);
+	if (v === RAIN_SNOW) {
+		sources.push({ ...rainSnowSource });
+		activeChart.set(chartFromSources(sources));
+		return;
+	}
 	const arrows = get(vectorOptions).arrows && variableHasDirections(v);
 	// Second field defaults to contours when a raster fill is already shown,
 	// except for variables carrying directions: those default to arrows
