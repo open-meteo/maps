@@ -178,7 +178,17 @@
 		}
 	};
 
-	onDestroy(stop);
+	// Whatever else takes the time over ends the animation by clearing the
+	// store: a drag or a click on the timeline. A subscription, not an effect:
+	// it has to stop before that drag sets its own blend duration.
+	const unsubscribeAnimating = animating.subscribe((running) => {
+		if (playing && !running) stop();
+	});
+
+	onDestroy(() => {
+		stop();
+		unsubscribeAnimating();
+	});
 
 	const onKeydown = (e: KeyboardEvent) => {
 		if (e.key === 'Escape' && playing) stop();
@@ -233,8 +243,12 @@
 				<polygon points="6 3 20 12 6 21 6 3" />
 			{/if}
 		</svg>
-		<!-- As wide as the longer of its two words, so the row stays put -->
-		<span class="min-w-11.5 text-left max-[350px]:hidden">{playing ? 'Pause' : 'Animate'}</span>
+		<!-- Both words in one cell, the one that does not apply invisible: as
+		     wide as the longer one, so the card keeps its width -->
+		<span class="grid text-left max-[350px]:hidden">
+			<span class="col-start-1 row-start-1 {playing ? 'invisible' : ''}">Animate</span>
+			<span class="col-start-1 row-start-1 {playing ? '' : 'invisible'}">Pause</span>
+		</span>
 	</button>
 	<div class="h-3 w-px bg-foreground/15"></div>
 	<Select.Root
@@ -251,7 +265,16 @@
 			aria-label="Select animation range"
 			{disabled}
 		>
-			{animateRanges.get(selectedRange) ?? '1 day'}
+			<!-- On a wide screen every choice takes part in the width, see above -->
+			<span class="grid text-left">
+				{#each animateRanges as [value, label] (value)}
+					<span
+						class="col-start-1 row-start-1 {value === selectedRange
+							? ''
+							: 'invisible max-md:hidden'}">{label}</span
+					>
+				{/each}
+			</span>
 		</Select.Trigger>
 		<Select.Content
 			class="max-h-60 rounded-xl border-foreground/10 bg-glass/80 backdrop-blur-md"

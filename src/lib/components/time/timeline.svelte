@@ -150,6 +150,13 @@
 		keepInView(preview);
 	};
 
+	// A hand on the timeline takes it over from a running animation, which
+	// would keep moving the time away from under it. The animation stops on
+	// this (see animate-button.svelte).
+	const pauseAnimation = () => {
+		if ($animating) $animating = false;
+	};
+
 	// ── Pointer on a wide screen: hover, click and drag ─────────────────────
 	// Where the pointer is over the ruler, in px from its left edge; undefined
 	// while it is elsewhere
@@ -281,6 +288,7 @@
 			'mousedown',
 			(event) => {
 				if (!desktop.current || disabled) return;
+				pauseAnimation();
 				barScrubbing = true;
 				scrubMoved = false;
 				beginScrub();
@@ -378,6 +386,7 @@
 			'touchstart',
 			() => {
 				touching = true;
+				pauseAnimation();
 				takeOver();
 			},
 			{ signal, passive: true }
@@ -400,6 +409,7 @@
 			'mousedown',
 			(event) => {
 				if (desktop.current || disabled) return;
+				pauseAnimation();
 				mouseDown = true;
 				takeOver();
 				dragStartX = event.pageX;

@@ -147,9 +147,15 @@
 				<line x1="12" x2="12" y1="15" y2="3" />
 			{/if}
 		</svg>
-		<!-- As wide as the word, so the progress count does not move the row -->
-		<span class="min-w-11.5 text-left tabular-nums max-[350px]:hidden">
-			{isPrefetching ? `${prefetchProgress.current}/${prefetchProgress.total}` : 'Prefetch'}
+		<!-- The word and the progress count in one cell, one of them invisible:
+		     as wide as the wider one, so the card keeps its width -->
+		<span class="grid text-left tabular-nums max-[350px]:hidden">
+			<span class="col-start-1 row-start-1 {isPrefetching ? 'invisible' : ''}">Prefetch</span>
+			{#if isPrefetching}
+				<span class="col-start-1 row-start-1">
+					{prefetchProgress.current}/{prefetchProgress.total}
+				</span>
+			{/if}
 		</span>
 	</button>
 	<div class="relative h-3 w-px bg-foreground/15"></div>
@@ -167,7 +173,16 @@
 			aria-label="Select prefetch mode"
 			disabled={isPrefetching}
 		>
-			{prefetchModes.get(selectedPrefetchMode) ?? 'Today'}
+			<!-- On a wide screen every choice takes part in the width, see above -->
+			<span class="grid text-left">
+				{#each prefetchModes as [value, label] (value)}
+					<span
+						class="col-start-1 row-start-1 {value === selectedPrefetchMode
+							? ''
+							: 'invisible max-md:hidden'}">{label}</span
+					>
+				{/each}
+			</span>
 		</Select.Trigger>
 		<Select.Content
 			class="max-h-60 rounded-xl border-foreground/10 bg-glass/80 backdrop-blur-md"
