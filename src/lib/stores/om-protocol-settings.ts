@@ -46,10 +46,13 @@ export const getBlockCacheStats = ():
 
 const initialCustomColorScales = get(customColorScales);
 
+/** Name of the Cache API cache the data blocks persist in. */
+export const BLOCK_CACHE_NAME = 'open-meteo-maps-cache-v1';
+
 function blockCacheOptions() {
 	return {
 		blockSize: CACHE_BLOCK_SIZE_KB * 1024 - HTTP_OVERHEAD_BYTES,
-		cacheName: 'open-meteo-maps-cache-v1',
+		cacheName: BLOCK_CACHE_NAME,
 		memCacheTtlMs: 1000,
 		maxBytes: get(cacheMaxBytesMb) * 1024 * 1024
 	};

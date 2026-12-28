@@ -150,87 +150,83 @@
 
 <svelte:window onkeydown={onKeydown} />
 
-<!-- Play / Pause Button -->
-<button
-	class="w-4 h-4.5 flex items-center justify-center {disabled
-		? 'cursor-not-allowed'
-		: 'cursor-pointer'}"
-	{disabled}
-	onclick={(e) => {
-		e.preventDefault();
-		e.stopPropagation();
-		if (playing) {
-			stop();
-		} else {
-			play();
-		}
-	}}
-	aria-label={playing ? 'Pause animation' : 'Play animation'}
-	title={playing
-		? buffering
-			? 'Buffering…'
-			: 'Pause animation'
-		: `Animate ${animateRanges.get(selectedRange)}`}
+<!-- The action and the stretch of time it runs over, in one capsule -->
+<div
+	class="flex h-6 items-center rounded-full text-xs ring-1 md:h-5.5 {playing
+		? 'bg-blue-500/10 ring-blue-500/40'
+		: 'bg-foreground/5 ring-foreground/10'}"
 >
-	{#if playing}
-		<svg
-			xmlns="http://www.w3.org/2000/svg"
-			width="14"
-			height="14"
-			viewBox="0 0 24 24"
-			fill="none"
-			stroke="currentColor"
-			stroke-width="2.5"
-			stroke-linecap="round"
-			stroke-linejoin="round"
-			class="text-blue-500 lucide lucide-pause-icon {buffering ? 'animate-pulse' : ''}"
-		>
-			<rect x="14" y="4" width="4" height="16" rx="1" />
-			<rect x="6" y="4" width="4" height="16" rx="1" />
-		</svg>
-	{:else}
-		<svg
-			xmlns="http://www.w3.org/2000/svg"
-			width="14"
-			height="14"
-			viewBox="0 0 24 24"
-			fill="none"
-			stroke="currentColor"
-			stroke-width="2.5"
-			stroke-linecap="round"
-			stroke-linejoin="round"
-			class="text-foreground/70 hover:text-foreground lucide lucide-play-icon"
-		>
-			<polygon points="6 3 20 12 6 21 6 3" />
-		</svg>
-	{/if}
-</button>
-<!-- Animation Range Select -->
-<Select.Root
-	type="single"
-	value={selectedRange}
-	onValueChange={(v) => {
-		if (v) {
-			selectedRange = v as AnimateRange;
-		}
-	}}
->
-	<Select.Trigger
-		class="h-4.5! text-xs pl-1.5 pr-0.75 py-0 gap-1 border-none bg-transparent shadow-none hover:bg-accent/50 focus-visible:ring-0 focus-visible:ring-offset-0 cursor-pointer"
-		aria-label="Select animation range"
+	<button
+		class="flex h-full items-center gap-1 rounded-l-full pr-1.5 pl-2 hover:bg-foreground/10 {disabled
+			? 'cursor-not-allowed'
+			: 'cursor-pointer'}"
 		{disabled}
+		onclick={(e) => {
+			e.preventDefault();
+			e.stopPropagation();
+			if (playing) {
+				stop();
+			} else {
+				play();
+			}
+		}}
+		aria-label={playing ? 'Pause animation' : 'Play animation'}
+		title={playing
+			? buffering
+				? 'Buffering…'
+				: 'Pause the animation'
+			: `Play the map forward from the selected time, over ${animateRanges.get(selectedRange)}`}
 	>
-		{animateRanges.get(selectedRange) ?? '1 day'}
-	</Select.Trigger>
-	<Select.Content
-		class="border-none max-h-60 bg-glass/65 backdrop-blur-sm"
-		sideOffset={4}
-		align="start"
+		<svg
+			xmlns="http://www.w3.org/2000/svg"
+			width="13"
+			height="13"
+			viewBox="0 0 24 24"
+			fill="none"
+			stroke="currentColor"
+			stroke-width="2.5"
+			stroke-linecap="round"
+			stroke-linejoin="round"
+			class={playing ? `text-blue-500 ${buffering ? 'animate-pulse' : ''}` : 'text-foreground/70'}
+		>
+			{#if playing}
+				<rect x="14" y="4" width="4" height="16" rx="1" />
+				<rect x="6" y="4" width="4" height="16" rx="1" />
+			{:else}
+				<polygon points="6 3 20 12 6 21 6 3" />
+			{/if}
+		</svg>
+		<!-- As wide as the longer of its two words, so the row stays put -->
+		<span class="min-w-11.5 text-left max-[350px]:hidden">{playing ? 'Pause' : 'Animate'}</span>
+	</button>
+	<div class="h-3 w-px bg-foreground/15"></div>
+	<Select.Root
+		type="single"
+		value={selectedRange}
+		onValueChange={(v) => {
+			if (v) {
+				selectedRange = v as AnimateRange;
+			}
+		}}
 	>
-		{#each Array.from(animateRanges.entries()) as [value, label] (value)}
-			<Select.Item {value} {label} class="cursor-pointer text-xs">
-				{label}
-			</Select.Item>
-		{/each}
-	</Select.Content>
-</Select.Root>
+		<Select.Trigger
+			class="h-full! cursor-pointer gap-0.5 rounded-l-none rounded-r-full border-none bg-transparent py-0 pr-1 pl-1.5 text-xs shadow-none hover:bg-foreground/10 focus-visible:ring-0 focus-visible:ring-offset-0"
+			aria-label="Select animation range"
+			{disabled}
+		>
+			{animateRanges.get(selectedRange) ?? '1 day'}
+		</Select.Trigger>
+		<Select.Content
+			class="max-h-60 rounded-xl border-foreground/10 bg-glass/80 backdrop-blur-md"
+			sideOffset={6}
+			align="start"
+		>
+			<Select.Label>Animate over</Select.Label>
+			{#each Array.from(animateRanges.entries()) as [value, label] (value)}
+				<Select.Item {value} {label} class="cursor-pointer text-xs">
+					{label}
+				</Select.Item>
+			{/each}
+		</Select.Content>
+	</Select.Root>
+</div>

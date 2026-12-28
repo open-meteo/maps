@@ -6,6 +6,7 @@
 
 	import { updated } from '$app/state';
 
+	import { timeSelectorCollapsed } from '#lib/stores/preferences.js';
 	import { now } from '#lib/stores/time.js';
 
 	import { Toaster } from '#lib/components/ui/sonner/index.js';
@@ -45,11 +46,12 @@
 	});
 </script>
 
+<!-- Above the time selector and its time label, which a toast would cover and take the touches of -->
 <Toaster
 	closeButton={true}
 	richColors={true}
-	offset={{ bottom: '85px', right: '10px' }}
-	mobileOffset={{ bottom: '85px' }}
+	offset={{ bottom: '125px', right: '10px' }}
+	mobileOffset={{ bottom: $timeSelectorCollapsed ? '85px' : '154px' }}
 />
 
 {@render children()}

@@ -143,3 +143,60 @@ describe('stepping', () => {
 		expect(get(time)).toEqual(new Date(LATEST));
 	});
 });
+
+describe('selectDateTime', () => {
+	it('takes the step of the loaded run nearest to a time within it', async () => {
+		const { selectDateTime, time, modelRun } = await load();
+
+		await selectDateTime(new Date(LATEST + 5.3 * HOUR));
+
+		expect(get(time)).toEqual(new Date(LATEST + 5 * HOUR));
+		expect(get(modelRun)).toEqual(new Date(LATEST));
+	});
+
+	it('follows a time before the run into the run that holds it', async () => {
+		const { selectDateTime, time, modelRun, domain, tryGetMetaData } = await load();
+		domain.set('ncep_gfs025');
+		const earlier = LATEST - 6 * HOUR;
+		tryGetMetaData.mockResolvedValueOnce(meta(earlier));
+
+		await selectDateTime(new Date(LATEST - 2.4 * HOUR));
+
+		expect(get(modelRun)).toEqual(new Date(earlier));
+		expect(get(time)).toEqual(new Date(LATEST - 3 * HOUR));
+	});
+});
+
+describe('scrubbing', () => {
+	it('moves the blend on every frame, the selected time at its own pace and the URL at the end', async () => {
+		vi.useFakeTimers({
+			now: LATEST + 4 * HOUR,
+			toFake: ['Date', 'performance', 'setTimeout', 'clearTimeout']
+		});
+		const { beginScrub, scrubTo, endScrub, time } = await load();
+		const { holdRastersBetween } = await import('#lib/layers.js');
+		const { updateUrl } = await import('#lib/url.js');
+		vi.mocked(holdRastersBetween).mockReturnValue(true);
+		const residency = new Map(
+			Array.from({ length: 48 }, (_, i) => [LATEST + i * HOUR, 'vram' as const])
+		);
+
+		beginScrub();
+		// Three frames, each one pair of steps further
+		for (const hour of [4.8, 5.8, 6.8]) {
+			scrubTo(LATEST + hour * HOUR, new Date(LATEST + Math.round(hour) * HOUR), residency);
+			vi.advanceTimersByTime(16);
+		}
+
+		expect(holdRastersBetween).toHaveBeenCalledTimes(3);
+		expect(get(time)).toEqual(new Date(LATEST + 5 * HOUR));
+		// A pointer that rests still gets the time it stopped at
+		vi.advanceTimersByTime(120);
+		expect(get(time)).toEqual(new Date(LATEST + 7 * HOUR));
+		expect(updateUrl).not.toHaveBeenCalled();
+
+		endScrub();
+		expect(updateUrl).toHaveBeenCalledTimes(1);
+		expect(updateUrl).toHaveBeenCalledWith('time', '2026-12-08T1900');
+	});
+});

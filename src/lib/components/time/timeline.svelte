@@ -6,21 +6,8 @@
 	import { animating, metaJson, modelRun, now, time } from '#lib/stores/time.js';
 
 	import { DAY_NAMES, MILLISECONDS_PER_DAY, MILLISECONDS_PER_HOUR } from '#lib/constants.js';
-	import { throttle } from '#lib/helpers.js';
-	import {
-		formatLocalDate,
-		formatLocalTime,
-		formatUTCOffset,
-		startOfLocalDay
-	} from '#lib/time-format.js';
-	import {
-		beginScrub,
-		endScrub,
-		moveScrubHold,
-		scrubTo,
-		selectTime,
-		timeSteps
-	} from '#lib/time-navigation.js';
+	import { formatLocalDate, formatLocalTime, startOfLocalDay } from '#lib/time-format.js';
+	import { beginScrub, endScrub, scrubTo, selectTime, timeSteps } from '#lib/time-navigation.js';
 	import { findTimeStep, timelineDays } from '#lib/time-utils.js';
 	import { type Residency, tickAt, tickLevel, timeAt } from '#lib/timeline.js';
 
@@ -130,8 +117,11 @@
 	let scrubSelection: number | undefined;
 
 	// Follow the selected time wherever it was set: the keyboard, the buttons
-	// around the ruler, the URL. A strip being dragged is left alone: the time
-	// trails the finger on purpose, and following it would pull the strip back.
+	// around the ruler, the URL, the animation. A strip being dragged is left
+	// alone: the time trails the finger on purpose, and following it would pull
+	// the strip back. So is a wide ruler under a running animation, whose loop
+	// would drag it back and forth; the strip of a narrow screen has no other
+	// playhead than its centre line, and follows each frame at once.
 	$effect(() => {
 		const selected = $time.getTime();
 		untrack(() => {
@@ -139,7 +129,8 @@
 			if (preview.getTime() !== selected) preview = new Date(selected);
 			const own = selected === scrubSelection;
 			scrubSelection = undefined;
-			if (!own && !barScrubbing && !$animating) keepInView($time);
+			if (own || barScrubbing || (desktop.current && $animating)) return;
+			keepInView($time, !$animating);
 		});
 	});
 
@@ -169,19 +160,29 @@
 	// The click that ends a drag released on the ruler is not a selection
 	let swallowClick = false;
 
-	const throttledBarScrub = throttle(() => {
-		if (!hoveredTick || hoverX === undefined) return;
-		const chosen = scrubTo(
-			timeAt(ticks, hoverX + scrollLeft, timelineWidth),
-			hoveredTick,
-			residency
-		);
-		if (chosen) preview = new Date(chosen);
-	}, 80);
+	// The map follows a drag once per frame, however many pointer or scroll
+	// events the frame brought
+	let scrubFrame = 0;
+	const requestScrub = () => {
+		scrubFrame ||= requestAnimationFrame(() => {
+			scrubFrame = 0;
+			if (barScrubbing && hoveredTick && hoverX !== undefined) {
+				scrubTo(timeAt(ticks, hoverX + scrollLeft, timelineWidth), hoveredTick, residency);
+			} else if (stripScrubbing && scroller) {
+				scrubTo(timeAt(ticks, scroller.scrollLeft, timelineWidth), preview, residency);
+			}
+		});
+	};
+	const cancelScrub = () => {
+		// Only with a frame pending: the server renders (and destroys) this too
+		if (scrubFrame) cancelAnimationFrame(scrubFrame);
+		scrubFrame = 0;
+	};
 
 	const endBarScrub = (event: MouseEvent) => {
 		if (!barScrubbing) return;
 		barScrubbing = false;
+		cancelScrub();
 		endScrub();
 		if (scrubMoved) {
 			scrubMoved = false;
@@ -202,14 +203,9 @@
 	// ── The strip of a narrow screen ────────────────────────────────────────
 	// The strip is dragged instead of the playhead: while it moves, the map
 	// follows from the caches and the label shows the tick under the centre.
-	let stripScrubbing = false;
+	let stripScrubbing = $state(false);
 	// A mouse dragging the strip, where a narrow window has no touch
 	let mouseDown = false;
-
-	const throttledStripScrub = throttle(() => {
-		if (!stripScrubbing || !scroller) return;
-		scrubTo(timeAt(ticks, scroller.scrollLeft, timelineWidth), preview, residency);
-	}, 120);
 
 	// The tick under the centre line follows the visitor's scroll
 	const onStripScroll = () => {
@@ -220,8 +216,7 @@
 			stripScrubbing = true;
 			beginScrub();
 		}
-		moveScrubHold(timeAt(ticks, scroller.scrollLeft, timelineWidth), residency);
-		throttledStripScrub();
+		requestScrub();
 	};
 
 	let resizeTimeout: ReturnType<typeof setTimeout> | undefined;
@@ -233,6 +228,7 @@
 		clearTimeout(scrollEndTimeout);
 		if (stripScrubbing && !mouseDown) {
 			stripScrubbing = false;
+			cancelScrub();
 			endScrub();
 		}
 		if (programmaticScroll) {
@@ -269,8 +265,7 @@
 				hoverX = pointerX(event);
 				if (barScrubbing) {
 					scrubMoved = true;
-					moveScrubHold(timeAt(ticks, hoverX + scrollLeft, timelineWidth), residency);
-					throttledBarScrub();
+					requestScrub();
 				}
 			},
 			{ signal }
@@ -440,53 +435,44 @@
 	onDestroy(() => {
 		clearTimeout(resizeTimeout);
 		clearTimeout(scrollEndTimeout);
+		cancelScrub();
 		listeners.abort();
 		resizeObserver?.disconnect();
 		unsubscribeMetaJson();
 	});
 
+	// The time label sits on the top edge of the card, right above the playhead
 	const PILL =
-		'pointer-events-none absolute -top-8 z-30 -translate-x-1/2 rounded-full px-2.5 py-1 text-xs leading-none tabular-nums shadow-lg';
+		'pointer-events-none absolute bottom-full z-30 mb-0.75 -translate-x-1/2 rounded-full px-3 py-1 text-sm leading-none tabular-nums shadow-lg md:px-2.5 md:text-xs';
+	const PILL_SELECTED = 'bg-foreground font-semibold text-background';
+	const PILL_PASSING = 'bg-glass/85 ring-1 ring-foreground/10 backdrop-blur-md';
 </script>
 
 <div
 	bind:this={ruler}
 	bind:clientWidth={rulerWidth}
-	class="relative h-20 min-w-0 flex-1 md:h-13 {desktop.current && !disabled
-		? 'cursor-pointer'
-		: ''}"
+	class="relative h-13 min-w-0 flex-1 {desktop.current && !disabled ? 'cursor-pointer' : ''}"
 >
-	<!-- The time, in a label above the card. The pointer's while it is over the
-	     ruler, the selected one otherwise. -->
-	{#if !desktop.current}
-		{#if $metaJson}
-			<div
-				class="pointer-events-none absolute top-6 left-1/2 z-20 -translate-x-1/2 text-lg leading-7 tabular-nums {preview.getTime() ===
-				$time.getTime()
-					? 'font-semibold'
-					: 'text-foreground/70'}"
-			>
-				{formatLocalTime(preview)}
-				{#if !$animating && preview.getTime() !== $time.getTime()}
-					<span
-						transition:fade={{ duration: 200 }}
-						class="absolute top-0 left-full ml-1.5 text-[10px] font-normal text-foreground/50"
-					>
-						UTC{formatUTCOffset($now)}
-					</span>
-				{/if}
-			</div>
-		{/if}
-	{:else if !$metaJson}
-		<div class="{PILL} left-1/2 bg-glass/80 backdrop-blur-md">
-			<div class="h-3 w-8 animate-pulse rounded bg-foreground/10"></div>
+	<!-- The time, in a label on the card. Solid for the selected time; a time
+	     the pointer or a drag is passing over shows in glass, for the whole
+	     drag: the selected time catches up with it now and then on the way. -->
+	{#if !$metaJson}
+		<div class="{PILL} left-1/2 {PILL_PASSING}">
+			<div class="h-3.5 w-8 animate-pulse rounded bg-foreground/10 md:h-3"></div>
+		</div>
+	{:else if !desktop.current}
+		<div
+			class="{PILL} left-1/2 {stripScrubbing || preview.getTime() !== $time.getTime()
+				? PILL_PASSING
+				: PILL_SELECTED}"
+		>
+			{formatLocalTime(preview)}
 		</div>
 	{:else if hoverX !== undefined}
 		<div
 			transition:fade={{ duration: 150 }}
 			style="left: clamp(1.75rem, {hoverX}px, calc(100% - 1.75rem));"
-			class="{PILL} border border-foreground/10 bg-glass/85 backdrop-blur-md {hoveredTick &&
-			hoveredTick.getTime() === $time.getTime()
+			class="{PILL} {PILL_PASSING} {hoveredTick && hoveredTick.getTime() === $time.getTime()
 				? 'font-semibold'
 				: ''} {hoveredTick && !validTimes.has(hoveredTick.getTime()) ? 'text-foreground/50' : ''}"
 		>
@@ -496,7 +482,7 @@
 		<div
 			transition:fade={{ duration: 150 }}
 			style="left: clamp(1.75rem, {playheadX}px, calc(100% - 1.75rem));"
-			class="{PILL} bg-foreground font-semibold text-background"
+			class="{PILL} {PILL_SELECTED}"
 		>
 			{formatLocalTime($time)}
 		</div>
@@ -506,7 +492,7 @@
 	     fades them out towards the sides. -->
 	<div
 		bind:this={scroller}
-		class="scrollbar-hide flex h-full overflow-x-scroll {desktop.current
+		class="scrollbar-hide flex h-full touch-pan-x overflow-x-scroll overscroll-x-contain {desktop.current
 			? ''
 			: 'cursor-grab px-[50%] [mask-image:linear-gradient(to_right,transparent,black_14%,black_86%,transparent)]'}"
 	>
@@ -524,9 +510,7 @@
 							></div>
 						{/each}
 					</div>
-					<div
-						class="absolute top-12.5 left-1/2 flex -translate-x-1/2 flex-col items-center gap-1 md:top-5.5"
-					>
+					<div class="absolute top-5.5 left-1/2 flex -translate-x-1/2 flex-col items-center gap-1">
 						<div class="h-3 w-14 rounded bg-foreground/10"></div>
 						<div class="h-2.5 w-9 rounded bg-foreground/10"></div>
 					</div>
@@ -557,7 +541,7 @@
 						{/each}
 					</div>
 					<div
-						class="pointer-events-none absolute top-12.5 left-1/2 -translate-x-1/2 text-center leading-none whitespace-nowrap md:top-5.5"
+						class="pointer-events-none absolute top-5.5 left-1/2 -translate-x-1/2 text-center leading-none whitespace-nowrap"
 					>
 						<div
 							class="text-[13px] font-medium {day.start.getTime() === today

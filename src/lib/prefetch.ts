@@ -8,7 +8,9 @@ import {
 	selectSeamlessLayers
 } from '@openmeteo/weather-map-layer';
 
-import { omProtocolSettings } from '#lib/stores/om-protocol-settings.js';
+import { browser } from '$app/env';
+
+import { BLOCK_CACHE_NAME, omProtocolSettings } from '#lib/stores/om-protocol-settings.js';
 
 import { MILLISECONDS_PER_DAY } from './constants';
 import { BASE_URI, fmtModelRun, fmtSelectedTime } from './helpers';
@@ -40,20 +42,80 @@ export interface PrefetchProgress {
 	total: number;
 }
 
-// Session registry of successfully prefetched timesteps: their blocks sit in
-// the cache (RAM/persistent), so they decode near-instantly — the "warm" tier
-// between not-loaded and GPU-resident shown in the time selector.
-const prefetchedSteps = new Set<string>();
-const prefetchedKey = (domain: string, variable: string, modelRun: Date, step: Date): string =>
+// Registry of the timesteps read into the block cache, prefetched or shown on
+// the map: their blocks sit in the cache (RAM/persistent), so they decode
+// near-instantly, the "warm" tier between not-loaded and GPU-resident shown in
+// the time selector. The cache outlives the page, so the registry does too.
+const STORAGE_KEY = 'cached-steps';
+const cachedSteps = new Set<string>();
+const stepKey = (domain: string, variable: string, modelRun: Date, step: Date): string =>
 	`${domain}|${variable}|${modelRun.getTime()}|${step.getTime()}`;
 
-/** True when this timestep was prefetched into the block cache this session. */
-export const isPrefetched = (
+let saveTimer: ReturnType<typeof setTimeout> | undefined;
+// Not on every step: a prefetch adds hundreds of them within seconds
+const saveCachedSteps = (): void => {
+	if (!browser || saveTimer) return;
+	saveTimer = setTimeout(() => {
+		saveTimer = undefined;
+		try {
+			localStorage.setItem(STORAGE_KEY, JSON.stringify([...cachedSteps]));
+		} catch {
+			// Storage full or blocked: the registry then lasts for the session
+		}
+	}, 1000);
+};
+
+/**
+ * Bring back the registry of the previous page load, as far as the cache
+ * still holds the files: it evicts its oldest blocks once it is full. The
+ * files are compared by run and valid time, the part of the block keys that
+ * all sub-domains of a seamless composite share.
+ */
+const restoreCachedSteps = async (): Promise<void> => {
+	try {
+		const stored: string[] = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? '[]');
+		if (stored.length === 0) return;
+		const cache = await caches.open(BLOCK_CACHE_NAME);
+		const files = new Set<string>();
+		for (const { url } of await cache.keys()) {
+			const file = decodeURIComponent(url).match(
+				/(\d{4}\/\d{2}\/\d{2}\/\d{4}Z\/[^/]+)\.om\/block\//
+			)?.[1];
+			if (file) files.add(file);
+		}
+		for (const key of stored) {
+			const [, , run, step] = key.split('|').map(Number);
+			if (files.has(`${fmtModelRun(new Date(run))}/${fmtSelectedTime(new Date(step))}`)) {
+				cachedSteps.add(key);
+			}
+		}
+	} catch {
+		// No storage, no Cache API, or a registry that does not parse: start empty
+	}
+};
+if (browser) void restoreCachedSteps();
+
+/** Note that the blocks of this timestep were read into the block cache. */
+export const rememberCachedStep = (
 	domain: string,
 	variable: string,
 	modelRun: Date,
 	step: Date
-): boolean => prefetchedSteps.has(prefetchedKey(domain, variable, modelRun, step));
+): void => {
+	const key = stepKey(domain, variable, modelRun, step);
+	if (cachedSteps.has(key)) return;
+	if (cachedSteps.size > 8192) cachedSteps.clear();
+	cachedSteps.add(key);
+	saveCachedSteps();
+};
+
+/** True when this timestep was read into the block cache, in this page load or an earlier one. */
+export const isStepCached = (
+	domain: string,
+	variable: string,
+	modelRun: Date,
+	step: Date
+): boolean => cachedSteps.has(stepKey(domain, variable, modelRun, step));
 
 /**
  * Calculate the start and end dates for a given prefetch mode
@@ -187,10 +249,7 @@ export const prefetchData = async (
 					succeeded = false;
 				}
 			}
-			if (succeeded) {
-				if (prefetchedSteps.size > 8192) prefetchedSteps.clear();
-				prefetchedSteps.add(prefetchedKey(domain, variable, modelRun, timeStep));
-			}
+			if (succeeded) rememberCachedStep(domain, variable, modelRun, timeStep);
 			return succeeded;
 		};
 

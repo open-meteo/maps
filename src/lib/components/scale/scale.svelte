@@ -6,7 +6,7 @@
 
 	import { chartSources } from '#lib/stores/chart.js';
 	import { customColorScales } from '#lib/stores/om-protocol-settings.js';
-	import { preferences } from '#lib/stores/preferences.js';
+	import { preferences, timeSelectorCollapsed } from '#lib/stores/preferences.js';
 	import { variable } from '#lib/stores/variables.js';
 
 	import { variableLabel } from '#lib/components/selection/selection-utils.js';
@@ -45,7 +45,9 @@
 {#if $preferences.showScale}
 	<div
 		class="absolute z-60 {!desktop.current
-			? 'bottom-29.75'
+			? $timeSelectorCollapsed
+				? 'bottom-16'
+				: 'bottom-33'
 			: 'bottom-2.5'} left-2.5 flex items-end gap-0.5"
 	>
 		{#each legends as variables (variables[0])}

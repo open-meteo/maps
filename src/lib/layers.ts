@@ -52,7 +52,7 @@ import {
 import { type FrameChannel, FrameManager } from '#lib/frame-manager.js';
 import { GpuRasterManager, type GpuRasterSlotSpec } from '#lib/gpu-raster-manager.js';
 import { rasterChannel, vectorChannel } from '#lib/om-layer-defs.js';
-import { isPrefetched } from '#lib/prefetch.js';
+import { isStepCached, rememberCachedStep } from '#lib/prefetch.js';
 
 import { prepareCompareFrame, updateCompareBorders } from './compare';
 import { refreshPopup } from './popup';
@@ -561,7 +561,7 @@ export const holdRastersBetween = (from: Date, to: Date, factor: number): boolea
 		[];
 	const toRasters = rastersAt(to);
 	if (toRasters.length === 0) return false;
-	gpuRasters.hold(rastersAt(from), toRasters, factor);
+	gpuRasters.hold(rastersAt(from), toRasters, factor, to.getTime());
 	return true;
 };
 
@@ -609,8 +609,9 @@ const seamlessFilesOf = (
 
 /**
  * Cache residency of the primary source per timestep: 'vram' = texture on the
- * GPU, 'ram' = decoded in the protocol state or prefetched into the block
- * cache (near-instant to show), 'none' = would need a network fetch.
+ * GPU, 'ram' = decoded in the protocol state or read into the block cache,
+ * by a prefetch or an earlier page load (near-instant to show), 'none' = would
+ * need a network fetch.
  */
 export const getTimestepResidency = (times: Date[]): ('none' | 'ram' | 'vram')[] => {
 	const run = get(modelRun);
@@ -619,9 +620,14 @@ export const getTimestepResidency = (times: Date[]): ('none' | 'ram' | 'vram')[]
 	const domainValue = get(selectedDomain)?.value;
 	const variableValue = get(variableStore);
 	if (!run || !domainValue || !variableValue) return base;
-	return base.map((state, i) =>
-		state === 'none' && isPrefetched(domainValue, variableValue, run, times[i]) ? 'ram' : state
-	);
+	return base.map((state, i) => {
+		if (state === 'none') {
+			return isStepCached(domainValue, variableValue, run, times[i]) ? 'ram' : 'none';
+		}
+		// Shown on the map, so its blocks went through the block cache as well
+		rememberCachedStep(domainValue, variableValue, run, times[i]);
+		return state;
+	});
 };
 
 export const getActiveOmUrls = (): Map<string, string> => activeOmUrlsOf(frameManager, gpuRasters);

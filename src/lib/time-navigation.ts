@@ -5,7 +5,7 @@
  */
 import { type Readable, derived, get } from 'svelte/store';
 
-import { closestModelRun, domainStep } from '@openmeteo/weather-map-layer';
+import { type Domain, closestModelRun, domainStep } from '@openmeteo/weather-map-layer';
 import { toast } from 'svelte-sonner';
 
 import { loading } from '#lib/stores/preferences.js';
@@ -79,6 +79,25 @@ const setModelRunUrl = (run: Date): void => {
 	updateUrl('model_run', isLatest ? undefined : formatISOWithoutTimezone(run));
 };
 
+/**
+ * The earliest time the data server has a run for: other than seasonal
+ * models, runs are kept for 7 days. Undefined without such a limit.
+ */
+const earliestTime = (domain: Domain): Date | undefined =>
+	domain.model_interval === 'monthly' ? undefined : new Date(Date.now() - MILLISECONDS_PER_WEEK);
+
+/** The span of time that can be selected on the domain, across its runs. */
+export const timeBounds: Readable<{ earliest?: Date; latest?: Date }> = derived(
+	[selectedDomain, latest, now],
+	([$selectedDomain, $latest]) => {
+		const lastStep = $latest?.valid_times.at(-1);
+		return {
+			earliest: earliestTime($selectedDomain),
+			latest: lastStep ? new Date(lastStep) : undefined
+		};
+	}
+);
+
 // Counts the metadata loads of this module. A load that finishes after a newer
 // one has started belongs to a selection the visitor has moved on from: its
 // run is no longer the selected one, and applying it would leave the valid
@@ -116,15 +135,12 @@ const followTimeWithModelRun = async (): Promise<boolean> => {
 	let nearestRun = closestModelRun(timeStep, domain.model_interval);
 	if (nearestRun.getTime() > latestMs) nearestRun = latestReference;
 
-	// Other than seasonal models, data is not available for longer than 7 days
-	if (domain.model_interval !== 'monthly') {
-		const weekAgo = Date.now() - MILLISECONDS_PER_WEEK;
-		if (timeStep.getTime() < weekAgo) {
-			toast.warning('Date selected too old, using 7 days ago time');
-			timeStep = domainStep(new Date(weekAgo), domain.time_interval, 'floor');
-			time.set(timeStep);
-			updateUrl('time', formatISOWithoutTimezone(timeStep));
-		}
+	const earliest = earliestTime(domain);
+	if (earliest && timeStep.getTime() < earliest.getTime()) {
+		toast.warning('Date selected too old, using 7 days ago time');
+		timeStep = domainStep(earliest, domain.time_interval, 'floor');
+		time.set(timeStep);
+		updateUrl('time', formatISOWithoutTimezone(timeStep));
 	}
 
 	// The reference time of the loaded run; NaN without one, which makes every
@@ -203,6 +219,23 @@ export const selectTime = async (date: Date): Promise<boolean> => {
 	updateUrl('time', formatISOWithoutTimezone(date));
 	if (await followTimeWithModelRun()) changeOMfileURL();
 	return true;
+};
+
+/**
+ * Select any date and time, like one typed in: the step of the loaded run
+ * nearest to it, or for a time outside that run the domain's step at or
+ * before it, which the run then follows.
+ */
+export const selectDateTime = (date: Date): Promise<boolean> => {
+	const steps = get(timeSteps);
+	const withinRun =
+		steps.length > 0 &&
+		date.getTime() >= steps[0].getTime() &&
+		date.getTime() <= steps[steps.length - 1].getTime();
+	const step = withinRun
+		? findTimeStep(date, steps)
+		: domainStep(date, get(selectedDomain).time_interval, 'floor');
+	return selectTime(new Date(step ?? date));
 };
 
 /** Select a model run and lock it; the time moves onto the run's steps. */
@@ -340,60 +373,70 @@ export const selectLatestModelRun = (): void => {
 // elsewhere it snaps to the nearest cached step. The step the drag is
 // released on is then selected the regular way, loading it where needed.
 
-/** First step of the pair the map is held between, while a scrub holds one. */
-let heldFrom: number | undefined;
+/** True while the map is held between two steps. */
+let holding = false;
+/** True once a scrub has moved the selected time, which the URL then still has to follow. */
+let scrubMovedTime = false;
+let lastScrubCommit = -Infinity;
+let pendingScrubCommit: ReturnType<typeof setTimeout> | undefined;
+
+// The blend of the held pair follows every frame, which costs a uniform. The
+// selected time moves the vector layers, the popup and every subscriber of
+// the store, so it follows at this pace.
+const SCRUB_COMMIT_MS = 120;
 
 const releaseHold = (): void => {
-	if (heldFrom === undefined) return;
-	heldFrom = undefined;
+	if (!holding) return;
+	holding = false;
 	releaseRasterHold();
 };
 
-/** Mid-drag selection: map and URL only, the model run stays out of it. */
+/** Mid-drag selection: the map only. The model run stays out of it, and the URL follows at the end. */
 const commitScrubTime = (step: Date): void => {
+	clearTimeout(pendingScrubCommit);
 	if (step.getTime() === get(time).getTime()) return;
+	const wait = SCRUB_COMMIT_MS - (performance.now() - lastScrubCommit);
+	if (wait > 0) {
+		// A pointer that comes to rest gets no further frame to catch up on
+		pendingScrubCommit = setTimeout(() => commitScrubTime(step), wait);
+		return;
+	}
+	lastScrubCommit = performance.now();
+	scrubMovedTime = true;
 	time.set(new Date(step));
-	updateUrl('time', formatISOWithoutTimezone(step));
 	changeOMfileURL();
 };
 
 /** Snappier blends while the timeline is dragged. */
-export const beginScrub = (): void => setRasterFadeMs(SCRUB_FADE_MS);
+export const beginScrub = (): void => {
+	lastScrubCommit = -Infinity;
+	setRasterFadeMs(SCRUB_FADE_MS);
+};
 
 /** The default blend returns, and the map settles on the selected time. */
 export const endScrub = (): void => {
+	clearTimeout(pendingScrubCommit);
 	setRasterFadeMs();
 	releaseHold();
+	// Once, not per step passed: every URL update is a navigation of the router
+	if (scrubMovedTime) updateUrl('time', formatISOWithoutTimezone(get(time)));
+	scrubMovedTime = false;
 };
 
 /**
- * Scrub to `timeMs`: hold the map between the two cached steps around it, or
- * else snap to the cached step nearest to `target`, the tick the pointer is
- * at. Returns the step the selected time went to.
+ * Scrub to `timeMs`, on every frame of a drag: hold the map between the two
+ * cached steps around it, or else snap to the cached step nearest to
+ * `target`, the tick the pointer is at.
  */
-export const scrubTo = (
-	timeMs: number | undefined,
-	target: Date,
-	residency: Residency
-): Date | undefined => {
+export const scrubTo = (timeMs: number | undefined, target: Date, residency: Residency): void => {
 	const steps = get(timeSteps);
 	const pair = cachedPairAt(timeMs, steps, residency);
 	if (pair && holdRastersBetween(pair.from, pair.to, pair.factor)) {
-		heldFrom = pair.from.getTime();
-		const nearer = pair.factor < 0.5 ? pair.from : pair.to;
-		commitScrubTime(nearer);
-		return nearer;
+		holding = true;
+		commitScrubTime(pair.factor < 0.5 ? pair.from : pair.to);
+		return;
 	}
 	releaseHold();
 	const chosen = nearestCachedStep(target, steps, residency) ?? findTimeStep(target, steps);
 	if (chosen) commitScrubTime(chosen);
-	return chosen;
-};
-
-/** Every pointer move in between two scrubs: the blend follows it within the held pair. */
-export const moveScrubHold = (timeMs: number | undefined, residency: Residency): void => {
-	const pair = cachedPairAt(timeMs, get(timeSteps), residency);
-	if (pair && pair.from.getTime() === heldFrom) {
-		holdRastersBetween(pair.from, pair.to, pair.factor);
-	}
 };
