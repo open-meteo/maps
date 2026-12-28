@@ -4,9 +4,14 @@
 import { browser } from '$app/env';
 
 const RAISED_CLASS = 'attrib-raised';
-// The chevron buttons stick out 28px on each side of the time selector's
-// border box, plus a little breathing room.
-const OVERLAP_MARGIN = 36;
+// Breathing room between the attribution and the time selector's shadow.
+const OVERLAP_MARGIN = 12;
+
+// Width of the attribution with its text showing. It folds to a button that a
+// click opens again, and where it sits must not depend on that: it would jump
+// between the corner and the raised position with every click. So the open
+// width counts while it is folded too.
+let openWidth = 0;
 
 let resizeObserver: ResizeObserver | undefined;
 let listenerController: AbortController | undefined;
@@ -21,10 +26,16 @@ const updateOverlap = () => {
 
 	const attributionRect = attribution.getBoundingClientRect();
 	const selectorRect = timeSelector.getBoundingClientRect();
+	const control = attribution.querySelector('.maplibregl-ctrl-attrib');
+	const folded =
+		!!control?.classList.contains('maplibregl-compact') &&
+		!control.classList.contains('maplibregl-compact-show');
+	if (!folded) openWidth = attributionRect.width;
 	// Compare horizontal extents only: raising the attribution changes its
 	// vertical position, so a vertical check would toggle itself back off.
 	const overlaps =
-		attributionRect.left < selectorRect.right + OVERLAP_MARGIN &&
+		attributionRect.right - Math.max(openWidth, attributionRect.width) <
+			selectorRect.right + OVERLAP_MARGIN &&
 		attributionRect.right > selectorRect.left - OVERLAP_MARGIN;
 	document.body.classList.toggle(RAISED_CLASS, overlaps);
 };
@@ -58,5 +69,6 @@ export const unwatchAttributionOverlap = () => {
 	resizeObserver = undefined;
 	listenerController?.abort();
 	listenerController = undefined;
+	openWidth = 0;
 	document.body.classList.remove(RAISED_CLASS);
 };

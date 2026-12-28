@@ -4,6 +4,8 @@
 	import { getBlockCacheStats } from '#lib/stores/om-protocol-settings.js';
 	import { DAILY_REQUEST_LIMIT, apiRequestCounter, utcDay } from '#lib/stores/request-counter.js';
 
+	import * as Popover from '#lib/components/ui/popover/index.js';
+
 	import { getGpuMemoryUsage } from '#lib/layers.js';
 
 	let vram = $state({ bytes: 0, budgetBytes: 1 });
@@ -12,6 +14,28 @@
 
 	const mb = (bytes: number) => (bytes / (1024 * 1024)).toFixed(0);
 	const pct = (part: number, whole: number) => Math.min(100, (100 * part) / Math.max(1, whole));
+
+	// One entry per bar, top to bottom
+	const meters = $derived([
+		{
+			label: 'GPU memory',
+			value: `${mb(vram.bytes)} / ${mb(vram.budgetBytes)} MB`,
+			fill: pct(vram.bytes, vram.budgetBytes),
+			color: 'bg-blue-500/80'
+		},
+		{
+			label: 'Data cache',
+			value: `${mb(ram.persistentBytes)} / ${mb(ram.maxBytes)} MB`,
+			fill: pct(ram.persistentBytes, ram.maxBytes),
+			color: 'bg-amber-500/80'
+		},
+		{
+			label: 'API requests today',
+			value: `${requests.toLocaleString()} / ${DAILY_REQUEST_LIMIT.toLocaleString()}`,
+			fill: pct(requests, DAILY_REQUEST_LIMIT),
+			color: requests >= DAILY_REQUEST_LIMIT ? 'bg-red-500/80' : 'bg-emerald-500/80'
+		}
+	]);
 
 	let timer: ReturnType<typeof setInterval> | undefined;
 	// The block cache stats scan every cached block (one Cache API lookup
@@ -38,24 +62,36 @@
 	onDestroy(() => clearInterval(timer));
 </script>
 
-<!-- Fill of the GPU texture cache (top), the data block cache (middle) and the daily API request budget (bottom) -->
-<div
-	class="flex flex-col justify-center gap-0.75 w-9 h-4.5 pr-0.5"
-	title={`VRAM ${mb(vram.bytes)} / ${mb(vram.budgetBytes)} MB · RAM ${mb(ram.persistentBytes)} / ${mb(ram.maxBytes)} MB · API ${requests.toLocaleString()} / ${DAILY_REQUEST_LIMIT.toLocaleString()} requests today`}
->
-	<div class="h-1 rounded-full bg-foreground/15 overflow-hidden">
-		<div class="h-full bg-blue-500/80" style="width: {pct(vram.bytes, vram.budgetBytes)}%"></div>
-	</div>
-	<div class="h-1 rounded-full bg-foreground/15 overflow-hidden">
-		<div
-			class="h-full bg-amber-500/80"
-			style="width: {pct(ram.persistentBytes, ram.maxBytes)}%"
-		></div>
-	</div>
-	<div class="h-1 rounded-full bg-foreground/15 overflow-hidden">
-		<div
-			class="h-full {requests >= DAILY_REQUEST_LIMIT ? 'bg-red-500/80' : 'bg-emerald-500/80'}"
-			style="width: {pct(requests, DAILY_REQUEST_LIMIT)}%"
-		></div>
-	</div>
-</div>
+<!-- Fill of the GPU texture cache (top), the data block cache (middle) and the
+     daily API request budget (bottom). The bars carry no text: a tap names them. -->
+<Popover.Root>
+	<Popover.Trigger
+		class="flex h-6 w-10 cursor-pointer flex-col justify-center gap-0.75 rounded-md px-0.5 hover:bg-foreground/10 md:h-5.5"
+		aria-label="Memory and request usage"
+		title="Memory and request usage"
+	>
+		{#each meters as meter (meter.label)}
+			<div class="h-1 overflow-hidden rounded-full bg-foreground/15">
+				<div class="h-full {meter.color}" style="width: {meter.fill}%"></div>
+			</div>
+		{/each}
+	</Popover.Trigger>
+	<Popover.Content
+		class="w-auto rounded-xl border-foreground/10 bg-glass/85 p-3 text-xs backdrop-blur-md"
+		side="top"
+		align="end"
+		sideOffset={10}
+		collisionPadding={8}
+	>
+		<div class="grid grid-cols-[auto_1fr_auto] items-center gap-x-2 gap-y-1.5">
+			{#each meters as meter (meter.label)}
+				<div class="size-2 rounded-full {meter.color}"></div>
+				<div>{meter.label}</div>
+				<div class="text-right text-foreground/70 tabular-nums">{meter.value}</div>
+			{/each}
+		</div>
+		<div class="mt-2 max-w-56 text-[11px] text-foreground/55">
+			The timeline marks time steps in GPU memory blue and those in the data cache orange.
+		</div>
+	</Popover.Content>
+</Popover.Root>

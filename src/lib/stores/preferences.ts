@@ -87,6 +87,9 @@ export const tileSize: Persisted<64 | 128 | 256 | 512 | 1024 | 2048> = persisted
 // check for retina / hd on first load, afterwards the tile-size won't be set
 export const tileSizeSet = persisted('tile-size-set', false);
 
+/** On a narrow screen, the time selector is folded down to its timeline. */
+export const timeSelectorCollapsed = persisted('time-selector-collapsed', false);
+
 /**
  * Raster/vector rendering path: 'gpu' draws rasters, arrows, contour lines
  * and the animated flow as GPU layers (CPU tiles keep contour labels, wind

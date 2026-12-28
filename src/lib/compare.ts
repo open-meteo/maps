@@ -342,7 +342,9 @@ const warnMissingVariables = (domainValue: string, missing: string[]): void => {
  * compare map, metadata pending). A `barrier` shared with the main map's
  * render state makes both maps switch in the same frame.
  */
-export const prepareCompareFrame = (): ((barrier?: CommitBarrier) => void) | undefined => {
+export const prepareCompareFrame = (
+	ahead?: Date
+): ((barrier?: CommitBarrier) => void) | undefined => {
 	const domainValue = get(compareDomain);
 	const meta = get(compareMeta);
 	const frames = frameManager;
@@ -350,9 +352,10 @@ export const prepareCompareFrame = (): ((barrier?: CommitBarrier) => void) | und
 	if (!frames || !rasters || !domainValue || !meta) return undefined;
 
 	const validTimes = meta.valid_times.map((validTime) => new Date(validTime));
-	const nearest = findTimeStep(get(time), validTimes) ?? validTimes[0];
+	const nearest = findTimeStep(ahead ?? get(time), validTimes) ?? validTimes[0];
 	if (!nearest) return undefined;
-	compareTime.set(new Date(nearest));
+	// A frame loaded ahead (see prepareTimestep) is not what the map shows yet
+	if (!ahead) compareTime.set(new Date(nearest));
 
 	const available = availableVariablesFor(meta);
 	const all = get(chartSources);

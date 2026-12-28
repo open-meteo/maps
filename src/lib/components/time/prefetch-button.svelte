@@ -7,7 +7,20 @@
 
 	import * as Select from '#lib/components/ui/select/index.js';
 
-	import { type PrefetchMode, getDateRangeForMode, prefetchData } from '#lib/prefetch.js';
+	import {
+		type PrefetchMode,
+		getDateRangeForMode,
+		getTimeStepsInRange,
+		prefetchData
+	} from '#lib/prefetch.js';
+
+	import type { Residency } from '#lib/timeline.js';
+
+	interface Props {
+		/** Which steps of the loaded run are cached. */
+		residency: Residency;
+	}
+	let { residency }: Props = $props();
 
 	let isPrefetching = $state(false);
 	let prefetchProgress = $state({ current: 0, total: 0 });
@@ -22,6 +35,15 @@
 	]);
 
 	let prefetchModeLabel: string = $derived(prefetchModes.get(selectedPrefetchMode) ?? 'Today');
+
+	// Every step of the selected stretch is cached, for the domain, the variable
+	// and the run on the map: nothing is left to fetch
+	const complete = $derived.by(() => {
+		if (!$metaJson || isPrefetching) return false;
+		const { startDate, endDate } = getDateRangeForMode(selectedPrefetchMode, $time, $metaJson);
+		const steps = getTimeStepsInRange($metaJson, startDate, endDate);
+		return steps.length > 0 && steps.every((step) => residency.has(step.getTime()));
+	});
 
 	const handlePrefetch = async () => {
 		if (isPrefetching) {
@@ -70,66 +92,109 @@
 	};
 </script>
 
-<!-- Prefetch Mode Select -->
-<Select.Root
-	type="single"
-	value={selectedPrefetchMode}
-	onValueChange={(v) => {
-		if (v) {
-			selectedPrefetchMode = v as PrefetchMode;
-		}
-	}}
+<!-- The action and the stretch of time it loads, in one capsule -->
+<div
+	class="relative flex h-6 items-center overflow-hidden rounded-full text-xs ring-1 md:h-5.5 {isPrefetching
+		? 'bg-blue-500/10 ring-blue-500/40'
+		: complete
+			? 'bg-green-600/15 ring-green-600/50'
+			: 'bg-foreground/5 ring-foreground/10'}"
 >
-	<Select.Trigger
-		class="h-4.5! text-xs pl-1.5 pr-0.75 py-0 gap-1 border-none bg-transparent shadow-none hover:bg-accent/50 focus-visible:ring-0 focus-visible:ring-offset-0 cursor-pointer"
-		aria-label="Select prefetch mode"
-		disabled={isPrefetching}
+	{#if isPrefetching}
+		<!-- Progress, as a fill behind the capsule -->
+		<div
+			class="pointer-events-none absolute inset-y-0 left-0 bg-blue-500/20 transition-[width] duration-200"
+			style="width: {(100 * prefetchProgress.current) / Math.max(1, prefetchProgress.total)}%"
+		></div>
+	{/if}
+	<button
+		class="relative flex h-full cursor-pointer items-center gap-1 rounded-l-full pr-1.5 pl-2 hover:bg-foreground/10"
+		onclick={(e) => {
+			e.preventDefault();
+			e.stopPropagation();
+			handlePrefetch();
+		}}
+		aria-label={isPrefetching ? 'Cancel prefetch' : 'Prefetch data'}
+		title={isPrefetching
+			? `Prefetching ${prefetchProgress.current}/${prefetchProgress.total}. Click to cancel.`
+			: complete
+				? `${prefetchModeLabel} is loaded for this view`
+				: `Download ${prefetchModeLabel.toLowerCase()} for this view, so stepping through time does not wait for data`}
 	>
-		{prefetchModes.get(selectedPrefetchMode) ?? 'Today'}
-	</Select.Trigger>
-	<Select.Content
-		class="left-5 border-none max-h-60 bg-glass/65 backdrop-blur-sm"
-		sideOffset={4}
-		align="end"
+		<svg
+			xmlns="http://www.w3.org/2000/svg"
+			width="13"
+			height="13"
+			viewBox="0 0 24 24"
+			fill="none"
+			stroke="currentColor"
+			stroke-width="2.5"
+			stroke-linecap="round"
+			stroke-linejoin="round"
+			class={isPrefetching
+				? 'text-blue-500'
+				: complete
+					? 'text-green-700 dark:text-green-500'
+					: 'text-foreground/70'}
+		>
+			{#if isPrefetching}
+				<rect x="5" y="5" width="14" height="14" rx="2" />
+			{:else if complete}
+				<path d="M20 6 9 17l-5-5" />
+			{:else}
+				<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+				<polyline points="7 10 12 15 17 10" />
+				<line x1="12" x2="12" y1="15" y2="3" />
+			{/if}
+		</svg>
+		<!-- The word and the progress count in one cell, one of them invisible:
+		     as wide as the wider one, so the card keeps its width -->
+		<span class="grid text-left tabular-nums max-[350px]:hidden">
+			<span class="col-start-1 row-start-1 {isPrefetching ? 'invisible' : ''}">Prefetch</span>
+			{#if isPrefetching}
+				<span class="col-start-1 row-start-1">
+					{prefetchProgress.current}/{prefetchProgress.total}
+				</span>
+			{/if}
+		</span>
+	</button>
+	<div class="relative h-3 w-px bg-foreground/15"></div>
+	<Select.Root
+		type="single"
+		value={selectedPrefetchMode}
+		onValueChange={(v) => {
+			if (v) {
+				selectedPrefetchMode = v as PrefetchMode;
+			}
+		}}
 	>
-		{#each Array.from(prefetchModes.entries()) as [value, label] (value)}
-			<Select.Item {value} {label} class="cursor-pointer text-xs">
-				{label}
-			</Select.Item>
-		{/each}
-	</Select.Content>
-</Select.Root>
-<!-- Prefetch Button -->
-<button
-	class="cursor-pointer w-4 h-4.5 flex items-center justify-center {isPrefetching
-		? 'animate-pulse'
-		: ''}"
-	onclick={(e) => {
-		e.preventDefault();
-		e.stopPropagation();
-		handlePrefetch();
-	}}
-	aria-label={isPrefetching ? 'Cancel prefetch' : 'Prefetch data'}
-	title={isPrefetching
-		? `Prefetching ${prefetchProgress.current}/${prefetchProgress.total}. Click to cancel.`
-		: `Prefetch ${prefetchModeLabel}`}
->
-	<svg
-		xmlns="http://www.w3.org/2000/svg"
-		width="14"
-		height="14"
-		viewBox="0 0 24 24"
-		fill="none"
-		stroke="currentColor"
-		stroke-width="2.5"
-		stroke-linecap="round"
-		stroke-linejoin="round"
-		class="{isPrefetching
-			? 'text-blue-500'
-			: 'text-foreground/70 hover:text-foreground'} lucide lucide-download-icon"
-	>
-		<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-		<polyline points="7 10 12 15 17 10" />
-		<line x1="12" x2="12" y1="15" y2="3" />
-	</svg>
-</button>
+		<Select.Trigger
+			class="relative h-full! cursor-pointer gap-0.5 rounded-l-none rounded-r-full border-none bg-transparent py-0 pr-1 pl-1.5 text-xs shadow-none hover:bg-foreground/10 focus-visible:ring-0 focus-visible:ring-offset-0"
+			aria-label="Select prefetch mode"
+			disabled={isPrefetching}
+		>
+			<!-- On a wide screen every choice takes part in the width, see above -->
+			<span class="grid text-left">
+				{#each prefetchModes as [value, label] (value)}
+					<span
+						class="col-start-1 row-start-1 {value === selectedPrefetchMode
+							? ''
+							: 'invisible max-md:hidden'}">{label}</span
+					>
+				{/each}
+			</span>
+		</Select.Trigger>
+		<Select.Content
+			class="max-h-60 rounded-xl border-foreground/10 bg-glass/80 backdrop-blur-md"
+			sideOffset={6}
+			align="start"
+		>
+			<Select.Label>Prefetch</Select.Label>
+			{#each Array.from(prefetchModes.entries()) as [value, label] (value)}
+				<Select.Item {value} {label} class="cursor-pointer text-xs">
+					{label}
+				</Select.Item>
+			{/each}
+		</Select.Content>
+	</Select.Root>
+</div>

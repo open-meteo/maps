@@ -85,6 +85,8 @@ interface Slot {
 	contoursKey: string;
 	/** Pair the layer was last told to hold, until a plain commit replaces it. */
 	held?: HeldPair;
+	/** Pair asked for while `held` was still loading; loads once that one shows. */
+	wanted?: HeldPair;
 }
 
 interface HeldPair {
@@ -92,6 +94,8 @@ interface HeldPair {
 	toUrl: string;
 	/** Latest factor asked for; the layer follows once the pair is shown. */
 	factor: number;
+	/** Where the pair lies in time: orders it against the pair wanted after it. */
+	position: number;
 	state: 'loading' | 'shown' | 'failed';
 }
 
@@ -338,10 +342,11 @@ export class GpuRasterManager {
 	/**
 	 * Hold the slots between two timesteps, blending their data values at
 	 * `factor` (0 = `from`, 1 = `to`): the raster specs of the same render
-	 * state at both times. Calling it again with the same pair only moves the
-	 * factor. Until release(), show() leaves the held layers' data alone.
+	 * state at both times, and `position`, a number that grows with the time
+	 * of the pair. Calling it again with the same pair only moves the factor.
+	 * Until release(), show() leaves the held layers' data alone.
 	 */
-	hold(from: GpuRasterSlotSpec[], to: GpuRasterSlotSpec[], factor: number): void {
+	hold(from: GpuRasterSlotSpec[], to: GpuRasterSlotSpec[], factor: number, position: number): void {
 		this.holding = true;
 		for (const spec of to) {
 			const slot = this.slots.get(spec.key);
@@ -349,44 +354,70 @@ export class GpuRasterManager {
 			if (!slot || !fromUrl) continue;
 			const held = slot.held;
 			if (held?.fromUrl === fromUrl && held.toUrl === spec.url) {
+				slot.wanted = undefined;
 				held.factor = factor;
 				if (held.state === 'shown') slot.layer.setBlendFactor(factor);
 				continue;
 			}
-			// Until the neighbouring pair is loaded, the shown one rests on the
-			// timestep they share, not at the new pair's factor
-			if (held?.state === 'shown') {
-				if (held.toUrl === fromUrl) slot.layer.setBlendFactor(1);
-				if (held.fromUrl === spec.url) slot.layer.setBlendFactor(0);
+			const next: HeldPair = { fromUrl, toUrl: spec.url, factor, position, state: 'loading' };
+			if (held?.state === 'loading') {
+				// A new load cancels the one in flight (the layer shows the latest
+				// request only), so a drag passing pairs faster than they load
+				// would never show any of them. The loading pair is let through,
+				// and the latest one asked for meanwhile follows it.
+				slot.wanted = next;
+				continue;
 			}
-			this.holdSlot(slot, { fromUrl, toUrl: spec.url, factor, state: 'loading' });
+			if (held?.state === 'shown') this.restTowards(slot, held, next);
+			this.holdSlot(slot, next);
 		}
 	}
 
 	/** End a hold: the next show() settles every held layer on its URL. */
 	release(): void {
 		this.holding = false;
+		for (const slot of this.slots.values()) slot.wanted = undefined;
+	}
+
+	/** Until `next` is loaded, the shown pair rests on its timestep nearest to it. */
+	private restTowards(slot: Slot, shown: HeldPair, next: HeldPair): void {
+		slot.layer.setBlendFactor(next.position > shown.position ? 1 : 0);
 	}
 
 	private holdSlot(slot: Slot, held: HeldPair): void {
 		slot.held = held;
 		this.syncBounds();
+		// The pair asked for while this one loaded, if any, comes next
+		const takeWanted = (): HeldPair | undefined => {
+			const wanted = slot.wanted;
+			slot.wanted = undefined;
+			return wanted;
+		};
 		slot.layer
 			.setUrlPair(held.fromUrl, held.toUrl, held.factor)
 			.then(() => {
 				if (slot.held !== held) return;
 				held.state = 'shown';
-				// The factor moved on while the pair loaded
-				slot.layer.setBlendFactor(held.factor);
 				if (slot.url !== slot.requestedUrl) {
 					slot.url = slot.requestedUrl;
 					this.opts.onShown?.();
 				}
+				const wanted = takeWanted();
+				if (wanted) {
+					this.restTowards(slot, held, wanted);
+					this.holdSlot(slot, wanted);
+				} else {
+					// The factor moved on while the pair loaded
+					slot.layer.setBlendFactor(held.factor);
+				}
 			})
 			.catch(() => {
+				if (slot.held !== held) return;
 				// The slot falls back to plain timesteps; the same pair is not
 				// asked for again on every pointer move
-				if (slot.held === held) held.state = 'failed';
+				held.state = 'failed';
+				const wanted = takeWanted();
+				if (wanted) this.holdSlot(slot, wanted);
 			});
 	}
 

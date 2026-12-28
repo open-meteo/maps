@@ -52,7 +52,7 @@ import {
 import { type FrameChannel, FrameManager } from '#lib/frame-manager.js';
 import { GpuRasterManager, type GpuRasterSlotSpec } from '#lib/gpu-raster-manager.js';
 import { rasterChannel, vectorChannel } from '#lib/om-layer-defs.js';
-import { isPrefetched } from '#lib/prefetch.js';
+import { isStepCached, rememberCachedStep } from '#lib/prefetch.js';
 
 import { prepareCompareFrame, updateCompareBorders } from './compare';
 import { refreshPopup } from './popup';
@@ -455,27 +455,65 @@ export const reanchorRasterLayers = (): void => {
  * render states, so this is safe to call on every store change.
  */
 export const changeOMfileURL = (): void => {
+	showChart();
+};
+
+/** A timestep loaded ahead of being shown. */
+export interface PreparedTimestep {
+	/** True once every render path has loaded it, or has given up on it. */
+	ready: () => boolean;
+	/** Show it: every layer starts into it in this tick. */
+	show: () => void;
+}
+
+/**
+ * Load the active chart at `time` without showing it. The animation loads
+ * each frame one interval ahead and shows it on the beat: a frame only asked
+ * for when it is due shows later by however long its load takes, a different
+ * delay for every frame, while each blend lasts exactly one interval.
+ * Undefined while the chart is not ready to render.
+ */
+export const prepareTimestep = (time: Date): PreparedTimestep | undefined => showChart(time);
+
+/** Render the active chart: at the selected time at once, or at `ahead` once its `show` is called. */
+const showChart = (ahead?: Date): PreparedTimestep | undefined => {
 	const map = get(m);
-	if (!map || !frameManager || !gpuRasters) return;
+	if (!map || !frameManager || !gpuRasters) return undefined;
 
 	// The compare map shows the same chart, so it re-renders with the main one
-	const showCompare = prepareCompareFrame();
+	const showCompare = prepareCompareFrame(ahead);
 
 	// `undefined` means a source is not ready yet; an empty state means the
 	// chart deliberately draws nothing, which removes the GPU layers and
 	// commits an empty vector frame
-	const renderState = buildRenderState();
+	const renderState = buildRenderState(
+		undefined,
+		ahead ? (source) => getOmUrlForSource(source, undefined, ahead) : undefined
+	);
 	if (!renderState) {
-		showCompare?.();
-		return;
+		if (!ahead) showCompare?.();
+		return undefined;
 	}
 
 	// One barrier across both maps, so a time step switches on them at once
-	// rather than on the faster one first
-	const barrier = createCommitBarrier(showCompare ? 4 : 2);
+	// rather than on the faster one first. A frame loaded ahead adds a party,
+	// the caller, which arrives when the frame is due.
+	const paths = showCompare ? 4 : 2;
+	const commits = createCommitBarrier(ahead ? paths + 1 : paths);
+	let loaded = 0;
+	const barrier: CommitBarrier = {
+		arrive: (commit) => {
+			loaded++;
+			commits.arrive(commit);
+		}
+	};
 	showCompare?.(barrier);
 	shownRenderer = showRenderState(renderState, gpuRasters, frameManager, shownRenderer, barrier);
-	updateSeamlessBorderLayer();
+	if (!ahead) {
+		updateSeamlessBorderLayer();
+		return undefined;
+	}
+	return { ready: () => loaded >= paths, show: () => commits.arrive() };
 };
 
 /**
@@ -561,7 +599,7 @@ export const holdRastersBetween = (from: Date, to: Date, factor: number): boolea
 		[];
 	const toRasters = rastersAt(to);
 	if (toRasters.length === 0) return false;
-	gpuRasters.hold(rastersAt(from), toRasters, factor);
+	gpuRasters.hold(rastersAt(from), toRasters, factor, to.getTime());
 	return true;
 };
 
@@ -609,8 +647,9 @@ const seamlessFilesOf = (
 
 /**
  * Cache residency of the primary source per timestep: 'vram' = texture on the
- * GPU, 'ram' = decoded in the protocol state or prefetched into the block
- * cache (near-instant to show), 'none' = would need a network fetch.
+ * GPU, 'ram' = decoded in the protocol state or read into the block cache,
+ * by a prefetch or an earlier page load (near-instant to show), 'none' = would
+ * need a network fetch.
  */
 export const getTimestepResidency = (times: Date[]): ('none' | 'ram' | 'vram')[] => {
 	const run = get(modelRun);
@@ -619,9 +658,14 @@ export const getTimestepResidency = (times: Date[]): ('none' | 'ram' | 'vram')[]
 	const domainValue = get(selectedDomain)?.value;
 	const variableValue = get(variableStore);
 	if (!run || !domainValue || !variableValue) return base;
-	return base.map((state, i) =>
-		state === 'none' && isPrefetched(domainValue, variableValue, run, times[i]) ? 'ram' : state
-	);
+	return base.map((state, i) => {
+		if (state === 'none') {
+			return isStepCached(domainValue, variableValue, run, times[i]) ? 'ram' : 'none';
+		}
+		// Shown on the map, so its blocks went through the block cache as well
+		rememberCachedStep(domainValue, variableValue, run, times[i]);
+		return state;
+	});
 };
 
 export const getActiveOmUrls = (): Map<string, string> => activeOmUrlsOf(frameManager, gpuRasters);

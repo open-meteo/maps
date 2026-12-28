@@ -10,7 +10,13 @@
 	import * as Select from '#lib/components/ui/select/index.js';
 
 	import { MILLISECONDS_PER_DAY } from '#lib/constants.js';
-	import { changeOMfileURL, getTimestepResidency, setRasterFadeMs } from '#lib/layers.js';
+	import {
+		type PreparedTimestep,
+		changeOMfileURL,
+		getTimestepResidency,
+		prepareTimestep,
+		setRasterFadeMs
+	} from '#lib/layers.js';
 	import { prefetchData } from '#lib/prefetch.js';
 	import { formatISOWithoutTimezone } from '#lib/time-format.js';
 	import { updateUrl } from '#lib/url.js';
@@ -38,10 +44,19 @@
 
 	let timer: ReturnType<typeof setTimeout> | undefined;
 
+	// The frame after the one on screen, loading while that one blends in. Each
+	// beat shows the frame loaded during the last interval and starts loading
+	// the next: the frames then follow each other at the pace of the blend,
+	// instead of each one arriving late by its own load time.
+	let upcoming: { step: Date; frame: PreparedTimestep } | undefined;
+
 	// While playing, the GPU layers' value blend is set to exactly this frame
 	// interval, so each step morphs right into the next: one continuous
 	// animation instead of blend-then-hold.
 	const FRAME_MS = 350;
+	// A frame that is not loaded on its beat is looked at again this soon: it
+	// shows when it is ready, not a whole beat later
+	const RETRY_MS = 40;
 
 	// Streaming buffer, like video playback: a background prefetch warms the
 	// whole loop window front to back; playback starts right away but only
@@ -89,7 +104,6 @@
 
 	const tick = () => {
 		if (!playing) return;
-		timer = setTimeout(tick, FRAME_MS);
 		const windowEnd = windowStart + rangeDays[selectedRange] * MILLISECONDS_PER_DAY;
 		const steps = ($metaJson?.valid_times ?? [])
 			.map((validTime: string) => new Date(validTime))
@@ -99,23 +113,41 @@
 			toast.warning('Not enough time steps to animate');
 			return;
 		}
-		// Wait for the current frame's data instead of racing ahead of the network.
-		if ($loading) {
+		// Wait for the frame's data instead of racing ahead of the network.
+		if (upcoming ? !upcoming.frame.ready() : $loading) {
 			buffering = true;
+			timer = setTimeout(tick, RETRY_MS);
 			return;
 		}
-		const current = $time.getTime();
+		const current = (upcoming?.step ?? $time).getTime();
 		// Hold while the stream buffer has not built up a margin yet.
 		if (!prefetchDone && !bufferedAhead(steps, current)) {
 			buffering = true;
+			timer = setTimeout(tick, RETRY_MS);
 			return;
 		}
 		buffering = false;
+		timer = setTimeout(tick, FRAME_MS);
 
+		if (upcoming) {
+			$time = upcoming.step;
+			updateUrl('time', formatISOWithoutTimezone(upcoming.step));
+			upcoming.frame.show();
+			// The regular path as well: it follows up on what a frame loaded ahead
+			// leaves for later, and loads the frame afresh where another change to
+			// the chart replaced it in the meantime
+			changeOMfileURL();
+		}
 		const next = steps.find((step) => step.getTime() > current) ?? steps[0];
-		$time = next;
-		updateUrl('time', formatISOWithoutTimezone(next));
-		changeOMfileURL();
+		const frame = prepareTimestep(next);
+		if (frame) {
+			upcoming = { step: next, frame };
+		} else {
+			upcoming = undefined;
+			$time = next;
+			updateUrl('time', formatISOWithoutTimezone(next));
+			changeOMfileURL();
+		}
 	};
 
 	const play = () => {
@@ -139,9 +171,24 @@
 		prefetchAbort?.abort();
 		prefetchAbort = null;
 		setRasterFadeMs(); // restore the default scrub blend
+		if (upcoming) {
+			// The frame loaded ahead is never shown: settle on the selected time
+			upcoming = undefined;
+			changeOMfileURL();
+		}
 	};
 
-	onDestroy(stop);
+	// Whatever else takes the time over ends the animation by clearing the
+	// store: a drag or a click on the timeline. A subscription, not an effect:
+	// it has to stop before that drag sets its own blend duration.
+	const unsubscribeAnimating = animating.subscribe((running) => {
+		if (playing && !running) stop();
+	});
+
+	onDestroy(() => {
+		stop();
+		unsubscribeAnimating();
+	});
 
 	const onKeydown = (e: KeyboardEvent) => {
 		if (e.key === 'Escape' && playing) stop();
@@ -150,87 +197,96 @@
 
 <svelte:window onkeydown={onKeydown} />
 
-<!-- Play / Pause Button -->
-<button
-	class="w-4 h-4.5 flex items-center justify-center {disabled
-		? 'cursor-not-allowed'
-		: 'cursor-pointer'}"
-	{disabled}
-	onclick={(e) => {
-		e.preventDefault();
-		e.stopPropagation();
-		if (playing) {
-			stop();
-		} else {
-			play();
-		}
-	}}
-	aria-label={playing ? 'Pause animation' : 'Play animation'}
-	title={playing
-		? buffering
-			? 'Buffering…'
-			: 'Pause animation'
-		: `Animate ${animateRanges.get(selectedRange)}`}
+<!-- The action and the stretch of time it runs over, in one capsule -->
+<div
+	class="flex h-6 items-center rounded-full text-xs ring-1 md:h-5.5 {playing
+		? 'bg-blue-500/10 ring-blue-500/40'
+		: 'bg-foreground/5 ring-foreground/10'}"
 >
-	{#if playing}
-		<svg
-			xmlns="http://www.w3.org/2000/svg"
-			width="14"
-			height="14"
-			viewBox="0 0 24 24"
-			fill="none"
-			stroke="currentColor"
-			stroke-width="2.5"
-			stroke-linecap="round"
-			stroke-linejoin="round"
-			class="text-blue-500 lucide lucide-pause-icon {buffering ? 'animate-pulse' : ''}"
-		>
-			<rect x="14" y="4" width="4" height="16" rx="1" />
-			<rect x="6" y="4" width="4" height="16" rx="1" />
-		</svg>
-	{:else}
-		<svg
-			xmlns="http://www.w3.org/2000/svg"
-			width="14"
-			height="14"
-			viewBox="0 0 24 24"
-			fill="none"
-			stroke="currentColor"
-			stroke-width="2.5"
-			stroke-linecap="round"
-			stroke-linejoin="round"
-			class="text-foreground/70 hover:text-foreground lucide lucide-play-icon"
-		>
-			<polygon points="6 3 20 12 6 21 6 3" />
-		</svg>
-	{/if}
-</button>
-<!-- Animation Range Select -->
-<Select.Root
-	type="single"
-	value={selectedRange}
-	onValueChange={(v) => {
-		if (v) {
-			selectedRange = v as AnimateRange;
-		}
-	}}
->
-	<Select.Trigger
-		class="h-4.5! text-xs pl-1.5 pr-0.75 py-0 gap-1 border-none bg-transparent shadow-none hover:bg-accent/50 focus-visible:ring-0 focus-visible:ring-offset-0 cursor-pointer"
-		aria-label="Select animation range"
+	<button
+		class="flex h-full items-center gap-1 rounded-l-full pr-1.5 pl-2 hover:bg-foreground/10 {disabled
+			? 'cursor-not-allowed'
+			: 'cursor-pointer'}"
 		{disabled}
+		onclick={(e) => {
+			e.preventDefault();
+			e.stopPropagation();
+			if (playing) {
+				stop();
+			} else {
+				play();
+			}
+		}}
+		aria-label={playing ? 'Pause animation' : 'Play animation'}
+		title={playing
+			? buffering
+				? 'Buffering…'
+				: 'Pause the animation'
+			: `Play the map forward from the selected time, over ${animateRanges.get(selectedRange)}`}
 	>
-		{animateRanges.get(selectedRange) ?? '1 day'}
-	</Select.Trigger>
-	<Select.Content
-		class="border-none max-h-60 bg-glass/65 backdrop-blur-sm"
-		sideOffset={4}
-		align="start"
+		<svg
+			xmlns="http://www.w3.org/2000/svg"
+			width="13"
+			height="13"
+			viewBox="0 0 24 24"
+			fill="none"
+			stroke="currentColor"
+			stroke-width="2.5"
+			stroke-linecap="round"
+			stroke-linejoin="round"
+			class={playing ? `text-blue-500 ${buffering ? 'animate-pulse' : ''}` : 'text-foreground/70'}
+		>
+			{#if playing}
+				<rect x="14" y="4" width="4" height="16" rx="1" />
+				<rect x="6" y="4" width="4" height="16" rx="1" />
+			{:else}
+				<polygon points="6 3 20 12 6 21 6 3" />
+			{/if}
+		</svg>
+		<!-- Both words in one cell, the one that does not apply invisible: as
+		     wide as the longer one, so the card keeps its width -->
+		<span class="grid text-left max-[350px]:hidden">
+			<span class="col-start-1 row-start-1 {playing ? 'invisible' : ''}">Animate</span>
+			<span class="col-start-1 row-start-1 {playing ? '' : 'invisible'}">Pause</span>
+		</span>
+	</button>
+	<div class="h-3 w-px bg-foreground/15"></div>
+	<Select.Root
+		type="single"
+		value={selectedRange}
+		onValueChange={(v) => {
+			if (v) {
+				selectedRange = v as AnimateRange;
+			}
+		}}
 	>
-		{#each Array.from(animateRanges.entries()) as [value, label] (value)}
-			<Select.Item {value} {label} class="cursor-pointer text-xs">
-				{label}
-			</Select.Item>
-		{/each}
-	</Select.Content>
-</Select.Root>
+		<Select.Trigger
+			class="h-full! cursor-pointer gap-0.5 rounded-l-none rounded-r-full border-none bg-transparent py-0 pr-1 pl-1.5 text-xs shadow-none hover:bg-foreground/10 focus-visible:ring-0 focus-visible:ring-offset-0"
+			aria-label="Select animation range"
+			{disabled}
+		>
+			<!-- On a wide screen every choice takes part in the width, see above -->
+			<span class="grid text-left">
+				{#each animateRanges as [value, label] (value)}
+					<span
+						class="col-start-1 row-start-1 {value === selectedRange
+							? ''
+							: 'invisible max-md:hidden'}">{label}</span
+					>
+				{/each}
+			</span>
+		</Select.Trigger>
+		<Select.Content
+			class="max-h-60 rounded-xl border-foreground/10 bg-glass/80 backdrop-blur-md"
+			sideOffset={6}
+			align="start"
+		>
+			<Select.Label>Animate over</Select.Label>
+			{#each Array.from(animateRanges.entries()) as [value, label] (value)}
+				<Select.Item {value} {label} class="cursor-pointer text-xs">
+					{label}
+				</Select.Item>
+			{/each}
+		</Select.Content>
+	</Select.Root>
+</div>
