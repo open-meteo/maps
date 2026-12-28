@@ -37,6 +37,10 @@
 	const today = $derived(startOfLocalDay($now).getTime());
 
 	const TICK_HEIGHT = ['h-1.5', 'h-2.5', 'h-3.5', 'h-6'];
+	// Cached for part of the view: the upper half in the colour of a cached
+	// tick, the lower half that of a plain one
+	const PARTIAL_TICK =
+		'[border-image:linear-gradient(to_bottom,var(--color-amber-500)_50%,color-mix(in_oklab,var(--color-foreground)_60%,transparent)_50%)_1]';
 
 	// ── Geometry ────────────────────────────────────────────────────────────
 	let ruler: HTMLElement | undefined = $state();
@@ -557,7 +561,9 @@
 										? 'border-blue-500'
 										: cached === 'ram'
 											? 'border-amber-500'
-											: 'border-foreground/60'}"
+											: cached === 'partial'
+												? PARTIAL_TICK
+												: 'border-foreground/60'}"
 							></div>
 						{/each}
 					</div>
