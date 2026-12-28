@@ -45,6 +45,9 @@
 	let scrollLeft = $state(0);
 	// Width of the days as drawn, without the side padding of the narrow layout
 	let timelineWidth = $state(0);
+	// Where the days start within a wide ruler they do not fill: they are
+	// centred in it then. 0 otherwise.
+	let inset = $state(0);
 
 	// Read the scroll position and the drawn width of the days. From the days'
 	// own boxes: whether scrollWidth counts the end padding differs by browser.
@@ -55,6 +58,10 @@
 		const last = scroller.lastElementChild;
 		timelineWidth =
 			first && last ? last.getBoundingClientRect().right - first.getBoundingClientRect().left : 0;
+		inset =
+			desktop.current && first
+				? first.getBoundingClientRect().left - scroller.getBoundingClientRect().left + scrollLeft
+				: 0;
 	};
 
 	/** Where a tick is drawn, in px from the start of the timeline. */
@@ -74,7 +81,7 @@
 		desktop.current
 			? selectedX === undefined
 				? undefined
-				: selectedX - scrollLeft
+				: selectedX - scrollLeft + inset
 			: rulerWidth / 2
 	);
 
@@ -148,7 +155,7 @@
 	// while it is elsewhere
 	let hoverX: number | undefined = $state();
 	const hoveredTick = $derived(
-		hoverX === undefined ? undefined : tickAt(ticks, hoverX + scrollLeft, timelineWidth)
+		hoverX === undefined ? undefined : tickAt(ticks, hoverX + scrollLeft - inset, timelineWidth)
 	);
 	let hoverInside = false;
 
@@ -167,7 +174,7 @@
 		scrubFrame ||= requestAnimationFrame(() => {
 			scrubFrame = 0;
 			if (barScrubbing && hoveredTick && hoverX !== undefined) {
-				scrubTo(timeAt(ticks, hoverX + scrollLeft, timelineWidth), hoveredTick, residency);
+				scrubTo(timeAt(ticks, hoverX + scrollLeft - inset, timelineWidth), hoveredTick, residency);
 			} else if (stripScrubbing && scroller) {
 				scrubTo(timeAt(ticks, scroller.scrollLeft, timelineWidth), preview, residency);
 			}
@@ -302,7 +309,7 @@
 				}
 				if (!desktop.current || disabled) return;
 				// From the click itself: a tap comes without a mousemove before it
-				let step = tickAt(ticks, pointerX(event) + scrollLeft, timelineWidth);
+				let step = tickAt(ticks, pointerX(event) + scrollLeft - inset, timelineWidth);
 				if (!step) return;
 				// A tick between two steps of the run stands for the nearest of them
 				const first = $timeSteps[0];
@@ -445,6 +452,10 @@
 	const PILL =
 		'pointer-events-none absolute bottom-full z-30 mb-0.75 -translate-x-1/2 rounded-full px-3 py-1 text-sm leading-none tabular-nums shadow-lg md:px-2.5 md:text-xs';
 	const PILL_SELECTED = 'bg-foreground font-semibold text-background';
+	// On the outer days: auto margins centre days that do not fill a wide
+	// ruler, and are nothing where the days overflow it. A narrow screen has
+	// its side padding instead.
+	const CENTRED = 'md:first:ml-auto md:last:mr-auto';
 	const PILL_PASSING = 'bg-glass/85 ring-1 ring-foreground/10 backdrop-blur-md';
 </script>
 
@@ -499,7 +510,7 @@
 		{#if !$metaJson || !$modelRun}
 			<!-- Loading skeleton -->
 			{#each Array(7) as _, day (day)}
-				<div class="relative h-full shrink-0 animate-pulse" style="width: {dayWidth}px;">
+				<div class="relative h-full shrink-0 animate-pulse {CENTRED}" style="width: {dayWidth}px;">
 					<div class="flex items-start pt-1.5">
 						{#each Array(24) as _, hour (hour)}
 							<div
@@ -520,7 +531,7 @@
 			{#each days as day, i (day.start.getTime())}
 				<!-- As wide as its ticks: 24 hours, or 23 and 25 when the clocks change -->
 				<div
-					class="relative h-full shrink-0"
+					class="relative h-full shrink-0 {CENTRED}"
 					style="width: calc({dayWidth}px * {day.ticks.length} / {ticksPerDay});"
 				>
 					<div class="flex items-start pt-1.5">

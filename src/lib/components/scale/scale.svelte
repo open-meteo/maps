@@ -46,7 +46,7 @@
 	<div
 		class="absolute z-60 {!desktop.current
 			? $timeSelectorCollapsed
-				? 'bottom-16'
+				? 'bottom-21'
 				: 'bottom-33'
 			: 'bottom-2.5'} left-2.5 flex items-end gap-0.5"
 	>

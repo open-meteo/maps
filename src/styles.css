@@ -236,18 +236,29 @@
    keeps its default bottom-right corner position. */
 @media (min-width: 769px) {
 	.attrib-raised .maplibregl-ctrl-bottom-right {
-		bottom: 122px;
+		/* Right above the card; its time label passes over the attribution
+		   where the two meet, instead of pushing it further up for good */
+		bottom: 91px;
 	}
 }
 
+/* The attribution opens upwards, over two lines on a narrow screen: its
+   button stays in the corner it folds to instead of riding up with the top */
+.maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib-button {
+	top: auto;
+	bottom: 0;
+}
+
 @media (max-width: 768px) {
+	/* Above the time label of the time selector, which is always in the
+	   centre here, under the open attribution */
 	.maplibregl-ctrl-bottom-right {
-		bottom: 150px;
+		bottom: 138px;
 	}
 
 	/* The time selector folded down to its timeline (time-selector.svelte) */
 	.time-selector-collapsed .maplibregl-ctrl-bottom-right {
-		bottom: 84px;
+		bottom: 89px;
 	}
 
 	.maplibregl-ctrl.maplibregl-ctrl-attrib {

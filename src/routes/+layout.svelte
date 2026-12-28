@@ -51,7 +51,7 @@
 	closeButton={true}
 	richColors={true}
 	offset={{ bottom: '125px', right: '10px' }}
-	mobileOffset={{ bottom: $timeSelectorCollapsed ? '85px' : '154px' }}
+	mobileOffset={{ bottom: $timeSelectorCollapsed ? '107px' : '154px' }}
 />
 
 {@render children()}

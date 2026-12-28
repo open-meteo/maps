@@ -7,7 +7,20 @@
 
 	import * as Select from '#lib/components/ui/select/index.js';
 
-	import { type PrefetchMode, getDateRangeForMode, prefetchData } from '#lib/prefetch.js';
+	import {
+		type PrefetchMode,
+		getDateRangeForMode,
+		getTimeStepsInRange,
+		prefetchData
+	} from '#lib/prefetch.js';
+
+	import type { Residency } from '#lib/timeline.js';
+
+	interface Props {
+		/** Which steps of the loaded run are cached. */
+		residency: Residency;
+	}
+	let { residency }: Props = $props();
 
 	let isPrefetching = $state(false);
 	let prefetchProgress = $state({ current: 0, total: 0 });
@@ -22,6 +35,15 @@
 	]);
 
 	let prefetchModeLabel: string = $derived(prefetchModes.get(selectedPrefetchMode) ?? 'Today');
+
+	// Every step of the selected stretch is cached, for the domain, the variable
+	// and the run on the map: nothing is left to fetch
+	const complete = $derived.by(() => {
+		if (!$metaJson || isPrefetching) return false;
+		const { startDate, endDate } = getDateRangeForMode(selectedPrefetchMode, $time, $metaJson);
+		const steps = getTimeStepsInRange($metaJson, startDate, endDate);
+		return steps.length > 0 && steps.every((step) => residency.has(step.getTime()));
+	});
 
 	const handlePrefetch = async () => {
 		if (isPrefetching) {
@@ -74,7 +96,9 @@
 <div
 	class="relative flex h-6 items-center overflow-hidden rounded-full text-xs ring-1 md:h-5.5 {isPrefetching
 		? 'bg-blue-500/10 ring-blue-500/40'
-		: 'bg-foreground/5 ring-foreground/10'}"
+		: complete
+			? 'bg-green-600/15 ring-green-600/50'
+			: 'bg-foreground/5 ring-foreground/10'}"
 >
 	{#if isPrefetching}
 		<!-- Progress, as a fill behind the capsule -->
@@ -93,7 +117,9 @@
 		aria-label={isPrefetching ? 'Cancel prefetch' : 'Prefetch data'}
 		title={isPrefetching
 			? `Prefetching ${prefetchProgress.current}/${prefetchProgress.total}. Click to cancel.`
-			: `Download ${prefetchModeLabel.toLowerCase()} for this view, so stepping through time does not wait for data`}
+			: complete
+				? `${prefetchModeLabel} is loaded for this view`
+				: `Download ${prefetchModeLabel.toLowerCase()} for this view, so stepping through time does not wait for data`}
 	>
 		<svg
 			xmlns="http://www.w3.org/2000/svg"
@@ -105,10 +131,16 @@
 			stroke-width="2.5"
 			stroke-linecap="round"
 			stroke-linejoin="round"
-			class={isPrefetching ? 'text-blue-500' : 'text-foreground/70'}
+			class={isPrefetching
+				? 'text-blue-500'
+				: complete
+					? 'text-green-700 dark:text-green-500'
+					: 'text-foreground/70'}
 		>
 			{#if isPrefetching}
 				<rect x="5" y="5" width="14" height="14" rx="2" />
+			{:else if complete}
+				<path d="M20 6 9 17l-5-5" />
 			{:else}
 				<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
 				<polyline points="7 10 12 15 17 10" />

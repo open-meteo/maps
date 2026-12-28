@@ -52,18 +52,25 @@ const stepKey = (domain: string, variable: string, modelRun: Date, step: Date): 
 	`${domain}|${variable}|${modelRun.getTime()}|${step.getTime()}`;
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
-// Not on every step: a prefetch adds hundreds of them within seconds
-const saveCachedSteps = (): void => {
-	if (!browser || saveTimer) return;
-	saveTimer = setTimeout(() => {
-		saveTimer = undefined;
-		try {
-			localStorage.setItem(STORAGE_KEY, JSON.stringify([...cachedSteps]));
-		} catch {
-			// Storage full or blocked: the registry then lasts for the session
-		}
-	}, 1000);
+const writeCachedSteps = (): void => {
+	clearTimeout(saveTimer);
+	saveTimer = undefined;
+	try {
+		localStorage.setItem(STORAGE_KEY, JSON.stringify([...cachedSteps]));
+	} catch {
+		// Storage full or blocked: the registry then lasts for the session
+	}
 };
+// Seldom, and when the page is left: the write is synchronous, and an
+// animation adds steps for as long as its first pass takes
+const saveCachedSteps = (): void => {
+	if (browser) saveTimer ??= setTimeout(writeCachedSteps, 5000);
+};
+if (browser) {
+	addEventListener('pagehide', () => {
+		if (saveTimer) writeCachedSteps();
+	});
+}
 
 /**
  * Bring back the registry of the previous page load, as far as the cache
@@ -161,7 +168,7 @@ export const getDateRangeForMode = (
 /**
  * Get the time steps to prefetch based on start and end dates
  */
-const getTimeStepsInRange = (
+export const getTimeStepsInRange = (
 	metaJson: DomainMetaDataJson,
 	startDate: Date,
 	endDate: Date

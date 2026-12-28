@@ -10,7 +10,13 @@
 	import * as Select from '#lib/components/ui/select/index.js';
 
 	import { MILLISECONDS_PER_DAY } from '#lib/constants.js';
-	import { changeOMfileURL, getTimestepResidency, setRasterFadeMs } from '#lib/layers.js';
+	import {
+		type PreparedTimestep,
+		changeOMfileURL,
+		getTimestepResidency,
+		prepareTimestep,
+		setRasterFadeMs
+	} from '#lib/layers.js';
 	import { prefetchData } from '#lib/prefetch.js';
 	import { formatISOWithoutTimezone } from '#lib/time-format.js';
 	import { updateUrl } from '#lib/url.js';
@@ -38,10 +44,19 @@
 
 	let timer: ReturnType<typeof setTimeout> | undefined;
 
+	// The frame after the one on screen, loading while that one blends in. Each
+	// beat shows the frame loaded during the last interval and starts loading
+	// the next: the frames then follow each other at the pace of the blend,
+	// instead of each one arriving late by its own load time.
+	let upcoming: { step: Date; frame: PreparedTimestep } | undefined;
+
 	// While playing, the GPU layers' value blend is set to exactly this frame
 	// interval, so each step morphs right into the next: one continuous
 	// animation instead of blend-then-hold.
 	const FRAME_MS = 350;
+	// A frame that is not loaded on its beat is looked at again this soon: it
+	// shows when it is ready, not a whole beat later
+	const RETRY_MS = 40;
 
 	// Streaming buffer, like video playback: a background prefetch warms the
 	// whole loop window front to back; playback starts right away but only
@@ -89,7 +104,6 @@
 
 	const tick = () => {
 		if (!playing) return;
-		timer = setTimeout(tick, FRAME_MS);
 		const windowEnd = windowStart + rangeDays[selectedRange] * MILLISECONDS_PER_DAY;
 		const steps = ($metaJson?.valid_times ?? [])
 			.map((validTime: string) => new Date(validTime))
@@ -99,23 +113,41 @@
 			toast.warning('Not enough time steps to animate');
 			return;
 		}
-		// Wait for the current frame's data instead of racing ahead of the network.
-		if ($loading) {
+		// Wait for the frame's data instead of racing ahead of the network.
+		if (upcoming ? !upcoming.frame.ready() : $loading) {
 			buffering = true;
+			timer = setTimeout(tick, RETRY_MS);
 			return;
 		}
-		const current = $time.getTime();
+		const current = (upcoming?.step ?? $time).getTime();
 		// Hold while the stream buffer has not built up a margin yet.
 		if (!prefetchDone && !bufferedAhead(steps, current)) {
 			buffering = true;
+			timer = setTimeout(tick, RETRY_MS);
 			return;
 		}
 		buffering = false;
+		timer = setTimeout(tick, FRAME_MS);
 
+		if (upcoming) {
+			$time = upcoming.step;
+			updateUrl('time', formatISOWithoutTimezone(upcoming.step));
+			upcoming.frame.show();
+			// The regular path as well: it follows up on what a frame loaded ahead
+			// leaves for later, and loads the frame afresh where another change to
+			// the chart replaced it in the meantime
+			changeOMfileURL();
+		}
 		const next = steps.find((step) => step.getTime() > current) ?? steps[0];
-		$time = next;
-		updateUrl('time', formatISOWithoutTimezone(next));
-		changeOMfileURL();
+		const frame = prepareTimestep(next);
+		if (frame) {
+			upcoming = { step: next, frame };
+		} else {
+			upcoming = undefined;
+			$time = next;
+			updateUrl('time', formatISOWithoutTimezone(next));
+			changeOMfileURL();
+		}
 	};
 
 	const play = () => {
@@ -139,6 +171,11 @@
 		prefetchAbort?.abort();
 		prefetchAbort = null;
 		setRasterFadeMs(); // restore the default scrub blend
+		if (upcoming) {
+			// The frame loaded ahead is never shown: settle on the selected time
+			upcoming = undefined;
+			changeOMfileURL();
+		}
 	};
 
 	onDestroy(stop);

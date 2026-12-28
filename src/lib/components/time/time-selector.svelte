@@ -84,7 +84,7 @@
 		class="flex w-10 shrink-0 items-center justify-center text-foreground/60 transition-colors hover:bg-foreground/5 hover:text-foreground md:w-8 {direction ===
 		-1
 			? 'rounded-tl-2xl'
-			: 'md:rounded-tr-2xl'} {disabled ? 'cursor-not-allowed' : 'cursor-pointer'}"
+			: 'rounded-tr-2xl'} {disabled ? 'cursor-not-allowed' : 'cursor-pointer'}"
 		onclick={() => stepTime(direction)}
 		aria-label={label}
 	>
@@ -100,6 +100,29 @@
 			stroke-linejoin="round"
 		>
 			<path d={direction === -1 ? 'm15 18-6-6 6-6' : 'm9 18 6-6-6-6'} />
+		</svg>
+	</button>
+{/snippet}
+
+{#snippet foldButton(classes: string)}
+	<button
+		class="flex shrink-0 cursor-pointer items-center justify-center text-foreground/60 hover:text-foreground md:hidden {classes}"
+		onclick={() => ($timeSelectorCollapsed = !$timeSelectorCollapsed)}
+		aria-label={collapsed ? 'Show the time controls' : 'Hide the time controls'}
+		aria-expanded={!collapsed}
+	>
+		<svg
+			xmlns="http://www.w3.org/2000/svg"
+			width="16"
+			height="16"
+			viewBox="0 0 24 24"
+			fill="none"
+			stroke="currentColor"
+			stroke-width="2"
+			stroke-linecap="round"
+			stroke-linejoin="round"
+		>
+			<path d={collapsed ? 'm18 15-6-6-6 6' : 'm6 9 6 6 6-6'} />
 		</svg>
 	</button>
 {/snippet}
@@ -122,27 +145,11 @@
 			{@render stepButton('Previous Hour', -1)}
 			<Timeline {residency} {disabled} />
 			{@render stepButton('Next Hour', 1)}
-			<button
-				class="flex w-8 shrink-0 cursor-pointer items-center justify-center rounded-tr-2xl border-l border-foreground/10 text-foreground/60 hover:bg-foreground/5 hover:text-foreground md:hidden"
-				onclick={() => ($timeSelectorCollapsed = !$timeSelectorCollapsed)}
-				aria-label={collapsed ? 'Show the time controls' : 'Hide the time controls'}
-				aria-expanded={!collapsed}
-			>
-				<svg
-					xmlns="http://www.w3.org/2000/svg"
-					width="18"
-					height="18"
-					viewBox="0 0 24 24"
-					fill="none"
-					stroke="currentColor"
-					stroke-width="2"
-					stroke-linecap="round"
-					stroke-linejoin="round"
-				>
-					<path d={collapsed ? 'm18 15-6-6-6 6' : 'm6 9 6 6 6-6'} />
-				</svg>
-			</button>
 		</div>
+		{#if collapsed}
+			<!-- All that is left of the controls: a handle to bring them back -->
+			{@render foldButton('h-5 w-full border-t border-foreground/10 hover:bg-foreground/5')}
+		{/if}
 		<!-- Folds away without leaving the page: an animation or a prefetch
 		     keeps running. The row animates between none and its own height. -->
 		<div
@@ -155,21 +162,27 @@
 				<!-- What moves the map through time on the left, the moment and the run
 				     it shows on the right. One row; two on a narrow screen. -->
 				<div
-					class="grid grid-cols-[1fr_auto] items-center gap-x-2 border-t border-foreground/10 px-2 py-0.5 md:grid-cols-[auto_1fr_auto] md:py-0"
+					class="grid grid-cols-[1fr_auto] items-center gap-x-2 border-t border-foreground/10 px-2 py-0.5 md:grid-cols-[auto_auto_1fr_auto_auto] md:py-0"
 				>
-					<!-- A single line that wraps, with the lines below it cut off: what
-					     does not fit is left out whole, the cache meter first -->
-					<div
-						class="col-span-2 flex h-8 flex-wrap content-start items-center gap-x-1.5 gap-y-2 overflow-hidden py-1 md:col-span-1 md:h-7 md:py-0.75"
-					>
-						<AnimateButton />
-						<PrefetchButton />
-						<div class="flex h-6 items-center md:h-5.5"><CacheMeter /></div>
+					<!-- A narrow screen: a single line that wraps, with the lines below it
+					     cut off, so what does not fit is left out whole, the meter at its
+					     right end first; the button that folds the controls away closes
+					     the row. A wide one: the items join the row, the meter among
+					     those on the right. -->
+					<div class="col-span-2 flex items-center gap-2 md:contents">
+						<div
+							class="flex h-8 min-w-0 flex-1 flex-wrap content-start items-center gap-x-1.5 gap-y-2 overflow-hidden py-1 md:contents"
+						>
+							<AnimateButton />
+							<PrefetchButton {residency} />
+							<div class="ml-auto md:order-1 md:ml-0"><CacheMeter /></div>
+						</div>
+						{@render foldButton('size-6 rounded-full hover:bg-foreground/10')}
 					</div>
 					<div class="flex h-8 items-center md:h-7 md:justify-center">
 						<DateTimeButton {disabled} />
 					</div>
-					<div class="flex h-8 items-center justify-end gap-0.5 md:h-7">
+					<div class="flex h-8 items-center justify-end gap-0.5 md:order-2 md:h-7">
 						<ModelRunSelect />
 					</div>
 				</div>
