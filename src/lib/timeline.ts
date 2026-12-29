@@ -5,8 +5,13 @@
  */
 import type { Domain } from '@openmeteo/weather-map-layer';
 
-/** Valid times (ms) whose data sits decoded in RAM, or also as a texture in VRAM. */
-export type Residency = ReadonlyMap<number, 'ram' | 'vram'>;
+/**
+ * Valid times (ms) whose data is cached for the view on the map: decoded in
+ * RAM or in the block cache, also as a texture in VRAM, or for a view that
+ * covers only part of this one. A scrub uses the partial ones as well: what
+ * they have shows at once, the rest loads.
+ */
+export type Residency = ReadonlyMap<number, 'partial' | 'ram' | 'vram'>;
 
 /**
  * The tick drawn `x` px from the start of a timeline `width` px wide. Ticks

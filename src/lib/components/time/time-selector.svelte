@@ -36,9 +36,11 @@
 		return () => document.body.classList.remove('time-selector-collapsed');
 	});
 
-	// Cache residency per valid time: which steps sit decoded in RAM and which
-	// additionally have their texture in VRAM (tinted tick marks).
-	const residency = new SvelteMap<number, 'ram' | 'vram'>();
+	// Cache residency per valid time, for the view on the map: which steps
+	// sit decoded in RAM or in the block cache, which additionally have their
+	// texture in VRAM, and which are only cached for part of the view (tinted
+	// tick marks).
+	const residency = new SvelteMap<number, 'partial' | 'ram' | 'vram'>();
 	const pollResidency = () => {
 		if ($timeSteps.length === 0) return;
 		const states = getTimestepResidency($timeSteps);

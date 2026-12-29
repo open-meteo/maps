@@ -6,7 +6,9 @@ import { persisted } from 'svelte-persisted-store';
 
 import { browser } from '$app/env';
 
+import { rememberRead } from '#lib/cache-registry.js';
 import {
+	BLOCK_CACHE_NAME,
 	CACHE_BLOCK_SIZE_KB,
 	DEFAULT_CACHE_MAX_BYTES_MB,
 	DEFAULT_GPU_CACHE_MB,
@@ -46,9 +48,6 @@ export const getBlockCacheStats = ():
 
 const initialCustomColorScales = get(customColorScales);
 
-/** Name of the Cache API cache the data blocks persist in. */
-export const BLOCK_CACHE_NAME = 'open-meteo-maps-cache-v1';
-
 function blockCacheOptions() {
 	return {
 		blockSize: CACHE_BLOCK_SIZE_KB * 1024 - HTTP_OVERHEAD_BYTES,
@@ -76,6 +75,7 @@ export const omProtocolSettings: Writable<OmProtocolSettings> = writable({
 	},
 
 	postReadCallback: (_omFileReader: WeatherMapLayerFileReader, data: Data, state: OmUrlState) => {
+		rememberRead(state.omFileUrl, state.dataOptions.variable, state.dataOptions.bounds, true);
 		if (
 			state.dataOptions.domain.value === 'ecmwf_ifs' &&
 			state.dataOptions.variable === 'pressure_msl'

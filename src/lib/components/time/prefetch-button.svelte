@@ -36,13 +36,16 @@
 
 	let prefetchModeLabel: string = $derived(prefetchModes.get(selectedPrefetchMode) ?? 'Today');
 
-	// Every step of the selected stretch is cached, for the domain, the variable
-	// and the run on the map: nothing is left to fetch
+	// Every step of the selected stretch is cached for the whole view, for the
+	// domain, the variable and the run on the map: nothing is left to fetch
 	const complete = $derived.by(() => {
 		if (!$metaJson || isPrefetching) return false;
 		const { startDate, endDate } = getDateRangeForMode(selectedPrefetchMode, $time, $metaJson);
 		const steps = getTimeStepsInRange($metaJson, startDate, endDate);
-		return steps.length > 0 && steps.every((step) => residency.has(step.getTime()));
+		return (
+			steps.length > 0 &&
+			steps.every((step) => (residency.get(step.getTime()) ?? 'partial') !== 'partial')
+		);
 	});
 
 	const handlePrefetch = async () => {

@@ -35,6 +35,7 @@ import { selectedDomain, variable as variableStore } from '#lib/stores/variables
 import { type VectorOptions, vectorOptions as vO } from '#lib/stores/vector.js';
 
 import { windIconSizePx, windIconSpacing } from '#lib/arrow-sizing.js';
+import { cachedCoverage } from '#lib/cache-registry.js';
 import { sourceKey } from '#lib/chart-encoding.js';
 import { defaultArrowStyle, defaultContourStyle } from '#lib/chart-styles.js';
 import { alphaOfCssColor } from '#lib/color.js';
@@ -51,8 +52,8 @@ import {
 } from '#lib/constants.js';
 import { type FrameChannel, FrameManager } from '#lib/frame-manager.js';
 import { GpuRasterManager, type GpuRasterSlotSpec } from '#lib/gpu-raster-manager.js';
+import { BASE_URI, fmtModelRun, fmtSelectedTime } from '#lib/helpers.js';
 import { rasterChannel, vectorChannel } from '#lib/om-layer-defs.js';
-import { isStepCached, rememberCachedStep } from '#lib/prefetch.js';
 
 import { prepareCompareFrame, updateCompareBorders } from './compare';
 import { refreshPopup } from './popup';
@@ -645,26 +646,40 @@ const seamlessFilesOf = (
 	};
 };
 
+/** Where a timestep's data is for the view on the map, from nowhere to on the GPU. */
+export type TimestepResidency = 'none' | 'partial' | 'ram' | 'vram';
+
 /**
- * Cache residency of the primary source per timestep: 'vram' = texture on the
- * GPU, 'ram' = decoded in the protocol state or read into the block cache,
- * by a prefetch or an earlier page load (near-instant to show), 'none' = would
- * need a network fetch.
+ * Cache residency of the primary source per timestep, for the view on the
+ * map: 'vram' = texture on the GPU, 'ram' = decoded in the protocol state or
+ * read into the block cache, by a prefetch or an earlier page load
+ * (near-instant to show), 'partial' = cached for a view that covers only
+ * part of this one, 'none' = would need a network fetch.
  */
-export const getTimestepResidency = (times: Date[]): ('none' | 'ram' | 'vram')[] => {
+export const getTimestepResidency = (times: Date[]): TimestepResidency[] => {
 	const run = get(modelRun);
-	const base =
-		gpuRasters?.getTimestepResidency(times, seamlessFilesOf(run)) ?? times.map(() => 'none');
+	const filesOf = seamlessFilesOf(run);
+	const base = gpuRasters?.getTimestepResidency(times, filesOf) ?? times.map(() => 'none');
 	const domainValue = get(selectedDomain)?.value;
 	const variableValue = get(variableStore);
-	if (!run || !domainValue || !variableValue) return base;
+	const view = currentBounds;
+	if (!run || !domainValue || !variableValue || !view) return base;
+	const runPath = fmtModelRun(run);
 	return base.map((state, i) => {
-		if (state === 'none') {
-			return isStepCached(domainValue, variableValue, run, times[i]) ? 'ram' : 'none';
+		const url = `${BASE_URI}/${domainValue}/${runPath}/${fmtSelectedTime(times[i])}.om`;
+		// A seamless composite reads the files of its sub-domains, never its own
+		const files = filesOf?.(url, times[i]) ?? [url];
+		if (files.length === 0) return 'none';
+		// A texture or decoded data counts for the view it was loaded for
+		if (
+			state !== 'none' &&
+			files.every((file) => cachedCoverage(file, variableValue, view, true) === 'full')
+		) {
+			return state;
 		}
-		// Shown on the map, so its blocks went through the block cache as well
-		rememberCachedStep(domainValue, variableValue, run, times[i]);
-		return state;
+		const coverages = files.map((file) => cachedCoverage(file, variableValue, view));
+		if (coverages.every((coverage) => coverage === 'full')) return 'ram';
+		return coverages.some((coverage) => coverage !== 'none') ? 'partial' : 'none';
 	});
 };
 
