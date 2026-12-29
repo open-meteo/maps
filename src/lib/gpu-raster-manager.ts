@@ -51,6 +51,8 @@ export interface GpuRasterSlotSpec {
 	particles?: GpuParticleConfig;
 	/** In-shader contour isoline styling. */
 	contours?: GpuContourStyle;
+	/** Wind variables that carry the field through the temporal blend, best first. */
+	advectWinds?: string[];
 }
 
 export interface GpuRasterManagerOptions {
@@ -83,6 +85,7 @@ interface Slot {
 	arrowsKey: string;
 	particlesKey: string;
 	contoursKey: string;
+	advectKey: string;
 	/** Pair the layer was last told to hold, until a plain commit replaces it. */
 	held?: HeldPair;
 	/** Pair asked for while `held` was still loading; loads once that one shows. */
@@ -198,7 +201,8 @@ export class GpuRasterManager {
 					beforeLayer: spec.beforeLayer,
 					arrowsKey: '',
 					particlesKey: '',
-					contoursKey: ''
+					contoursKey: '',
+					advectKey: ''
 				};
 				this.slots.set(spec.key, slot);
 				entering.push(slot);
@@ -228,6 +232,12 @@ export class GpuRasterManager {
 			if (slot.contoursKey !== contoursKey) {
 				slot.contoursKey = contoursKey;
 				slot.layer.setContours(spec.contours);
+			}
+			const advectKey = spec.advectWinds?.join() ?? '';
+			if (slot.advectKey !== advectKey) {
+				slot.advectKey = advectKey;
+				// Read with the next URL the layer loads
+				slot.layer.setAdvection(spec.advectWinds);
 			}
 			if (this.holding && slot.held && slot.held.state !== 'failed') {
 				// The pair owns the layer's data: the URL only names which of its

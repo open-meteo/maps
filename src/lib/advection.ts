@@ -1,0 +1,47 @@
+/**
+ * Which wind carries a field through the blend between two time steps
+ * (WeatherGpuLayer.setAdvection): rain and cloud drift with the flow at the
+ * height they are at, not with the wind at the ground, which is slower and
+ * turned by friction.
+ *
+ * - Rain and snow fall from clouds that move with the flow of the layer they
+ *   fill. 700 hPa is the usual single level to stand for it, a rule of thumb
+ *   rather than a law: fronts and rain forced by mountains do not move with
+ *   any one wind.
+ * - The cloud layers are those the models report: low up to about 800 hPa,
+ *   mid up to about 400 hPa, high above. Total cloud cover has no height of
+ *   its own and takes the middle one.
+ *
+ * Models store few of the same levels, hence the alternatives: the first one
+ * a domain has is used. One without winds on pressure levels (ECMWF IFS HRES,
+ * GFS 0.13°) gets none, and its blend stays in place.
+ */
+const LEVELS: [variables: RegExp, hPa: number[]][] = [
+	[/^cloud_cover_low$/, [850, 900, 925, 800]],
+	[/^cloud_cover_mid$/, [600, 700, 500]],
+	[/^cloud_cover_high$/, [300, 250, 400]],
+	[
+		/^(cloud_cover|precipitation|rain|showers|snowfall|snowfall_water_equivalent|convective_precipitation)$/,
+		[700, 600, 850]
+	]
+];
+
+/**
+ * The wind variables to carry `variable` along, best first, among those the
+ * domain stores; undefined for a field that does not drift with the wind or
+ * a domain without a wind at its height. Winds are stored as components or as
+ * speed and direction: either name loads both parts.
+ */
+export const advectionWinds = (
+	variable: string,
+	stored: readonly string[] | undefined
+): string[] | undefined => {
+	const levels = LEVELS.find(([variables]) => variables.test(variable))?.[1];
+	if (!levels || !stored) return undefined;
+	const winds = levels.flatMap((level) =>
+		[`wind_u_component_${level}hPa`, `wind_speed_${level}hPa`].filter((wind) =>
+			stored.includes(wind)
+		)
+	);
+	return winds.length > 0 ? winds : undefined;
+};
