@@ -2,6 +2,8 @@ import { type Writable, writable } from 'svelte/store';
 
 import { persisted } from 'svelte-persisted-store';
 
+import { DEFAULT_COMPARE_DOMAIN, FALLBACK_COMPARE_DOMAIN } from '#lib/constants.js';
+
 import type { DomainMetaDataJson } from '@openmeteo/weather-map-layer';
 
 /**
@@ -11,6 +13,18 @@ import type { DomainMetaDataJson } from '@openmeteo/weather-map-layer';
  * string "undefined", which does not parse back (see variables.ts).
  */
 export const compareDomain = persisted<string | null>('compare_domain', null);
+
+/**
+ * Turn compare mode on or off. On, it compares `shown`, the domain on the
+ * map, with the default one, or with the fallback where that is the same:
+ * against itself there is nothing to compare.
+ */
+export const toggleCompare = (shown: string): void => {
+	compareDomain.update((compared) => {
+		if (compared) return null;
+		return shown === DEFAULT_COMPARE_DOMAIN ? FALLBACK_COMPARE_DOMAIN : DEFAULT_COMPARE_DOMAIN;
+	});
+};
 
 export const DEFAULT_COMPARE_SPLIT = 0.5;
 

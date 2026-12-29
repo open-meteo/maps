@@ -61,6 +61,12 @@
 						<div class="flex items-center gap-2">
 							<Kbd.Root>n</Kbd.Root> Latest Model Run
 						</div>
+						<div class="flex items-center gap-2">
+							<Kbd.Root>space</Kbd.Root> Play / Pause the Animation
+						</div>
+						<div class="flex items-center gap-2">
+							<Kbd.Root>f</Kbd.Root> Fold the Controls Away (narrow screens)
+						</div>
 						<div class="mt-3 flex items-center gap-2">
 							<Kbd.Root>ctrl</Kbd.Root> +
 							<Kbd.Root>←</Kbd.Root> Previous Model Run
@@ -119,6 +125,21 @@
 					<div class="flex flex-col gap-1">
 						<div class="flex items-center gap-2">
 							<Kbd.Root>h</Kbd.Root> Show / Hide this Help
+						</div>
+						<div class="flex items-center gap-2">
+							<Kbd.Root>s</Kbd.Root> Show / Hide the Settings
+						</div>
+						<div class="flex items-center gap-2">
+							<Kbd.Root>t</Kbd.Root> Theme: Light / System / Dark
+						</div>
+						<div class="flex items-center gap-2">
+							<Kbd.Root>o</Kbd.Root> Globe On / Off
+						</div>
+						<div class="flex items-center gap-2">
+							<Kbd.Root>r</Kbd.Root> Hillshade On / Off
+						</div>
+						<div class="flex items-center gap-2">
+							<Kbd.Root>x</Kbd.Root> Compare Domains On / Off
 						</div>
 						<div class="flex items-center gap-2">
 							<Kbd.Root>p</Kbd.Root> Popup mode: Follows mouse / Draggable / Off
@@ -189,20 +210,6 @@
 					</div>
 
 					<div class="flex items-center gap-2">
-						<div class="maplibregl-ctrl maplibregl-ctrl-group">
-							<button
-								class="maplibregl-ctrl-geolocate"
-								type="button"
-								title="Find my location"
-								aria-label="Explanation Find my location"
-								aria-pressed="false"
-								><span class="maplibregl-ctrl-icon" aria-hidden="true"></span></button
-							>
-						</div>
-						<div class="truncate">Locate User</div>
-					</div>
-
-					<div class="flex items-center gap-2">
 						<div title="Search location" class="maplibregl-ctrl maplibregl-ctrl-group">
 							<button
 								aria-label="Explanation Search Location Button"
@@ -224,45 +231,7 @@
 								>
 							</button>
 						</div>
-						<div class="truncate">Search Location</div>
-					</div>
-
-					<div class="flex items-center gap-2">
-						<div class="maplibregl-ctrl maplibregl-ctrl-group">
-							<button
-								class="maplibregl-ctrl-globe"
-								aria-label="Explanation Globe Button"
-								type="button"
-								title="Enable globe"
-								><span class="maplibregl-ctrl-icon" aria-hidden="true"></span></button
-							>
-						</div>
-						<div class="truncate">Globe Projection</div>
-					</div>
-					<div class="flex items-center gap-2">
-						<div title="Theme" class="maplibregl-ctrl maplibregl-ctrl-group">
-							<button
-								aria-label="Explanation Theme Button"
-								style="display:flex;justify-content:center;align-items:center;"
-							>
-								<svg
-									xmlns="http://www.w3.org/2000/svg"
-									opacity="0.75"
-									stroke-width="1.2"
-									width="24"
-									height="24"
-									viewBox="0 0 24 24"
-									fill="none"
-									stroke="currentColor"
-									stroke-linecap="round"
-									stroke-linejoin="round"
-									class="lucide lucide-eclipse-icon lucide-eclipse"
-									><circle cx="12" cy="12" r="10"></circle><path d="M12 2a7 7 0 1 0 10 10"
-									></path></svg
-								>
-							</button>
-						</div>
-						<div class="truncate">Theme: Light / System / Dark</div>
+						<div class="truncate">Search Location / My Position</div>
 					</div>
 				</div>
 				<div class="flex flex-col gap-3">
@@ -290,36 +259,8 @@
 								>
 							</button>
 						</div>
-						<div class="truncate">Additional Settings</div>
+						<div class="truncate">Settings: Theme, Globe, Hillshade, 3D Terrain and more</div>
 					</div>
-					<div class="flex items-center gap-2">
-						<div class="maplibregl-ctrl maplibregl-ctrl-group" title="Help">
-							<button
-								style="display:flex;justify-content:center;align-items:center;"
-								aria-label="Explanation Help Button"
-							>
-								<svg
-									xmlns="http://www.w3.org/2000/svg"
-									width="22"
-									height="22"
-									opacity="0.75"
-									viewBox="0 0 24 24"
-									fill="none"
-									stroke="currentColor"
-									stroke-width="1.5"
-									stroke-linecap="round"
-									stroke-linejoin="round"
-									class="lucide lucide-message-circle-question-mark-icon lucide-message-circle-question-mark"
-									><path
-										d="M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719"
-									></path><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path><path d="M12 17h.01"
-									></path></svg
-								>
-							</button>
-						</div>
-						<div class="truncate">Help</div>
-					</div>
-
 					<div class="flex items-center gap-2">
 						<div class="maplibregl-ctrl maplibregl-ctrl-group" title="Clipping">
 							<button
@@ -370,46 +311,6 @@
 							</button>
 						</div>
 						<div class="truncate">Compare Domains</div>
-					</div>
-
-					<div class="flex items-center gap-2">
-						<div class="maplibregl-ctrl maplibregl-ctrl-group" title="Hillshade">
-							<button
-								style="display:flex;justify-content:center;align-items:center;"
-								aria-label="Explanation Hillshade Button"
-							>
-								<svg
-									xmlns="http://www.w3.org/2000/svg"
-									opacity="0.75"
-									stroke-width="1.2"
-									width="24"
-									height="24"
-									viewBox="0 0 24 24"
-									fill="none"
-									stroke="currentColor"
-									stroke-linecap="round"
-									stroke-linejoin="round"
-									class="lucide lucide-mountain-snow-icon lucide-mountain-snow"
-									><path d="m8 3 4 8 5-5 5 15H2L8 3z"></path><path
-										d="M4.14 15.08c2.62-1.57 5.24-1.43 7.86.42 2.74 1.94 5.49 2 8.23.19"
-									></path></svg
-								>
-							</button>
-						</div>
-						<div class="truncate">Hillshade</div>
-					</div>
-
-					<div class="flex items-center gap-2">
-						<div class="maplibregl-ctrl maplibregl-ctrl-group">
-							<button
-								class="maplibregl-ctrl-terrain"
-								aria-label="Explanation 3D Terrain Button"
-								type="button"
-								title="Enable terrain"
-								><span class="maplibregl-ctrl-icon opacity-75" aria-hidden="true"></span></button
-							>
-						</div>
-						<div class="truncate">3D Terrain</div>
 					</div>
 
 					<div class="flex items-center gap-2">
@@ -478,6 +379,10 @@
 			</div>
 			<div class="grid grid-cols-1 sm:gap-3 sm:grid-cols-2">
 				<div>
+					<div>
+						<b>Map</b> - Theme (light, dark or following the device), globe projection, hillshade and
+						3D terrain. Each also has a key, shown next to it.
+					</div>
 					<div>
 						<b>Units</b> - Adjust the units of measurement for various variables, like distance, temperature,
 						precipitation, and wind speed.

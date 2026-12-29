@@ -18,3 +18,6 @@ export interface TimeSelectorActions {
 }
 
 export const timeSelectorActions = writable<TimeSelectorActions>({});
+
+/** Starts or pauses the animation; provided by its button while that is on the page. */
+export const animationToggle = writable<(() => void) | undefined>(undefined);

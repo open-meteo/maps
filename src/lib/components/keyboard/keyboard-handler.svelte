@@ -6,17 +6,27 @@
 
 	import { browser } from '$app/env';
 
-	import { timeSelectorActions } from '#lib/stores/keyboard.js';
+	import { toggleCompare } from '#lib/stores/compare.js';
+	import { animationToggle, timeSelectorActions } from '#lib/stores/keyboard.js';
 	import { popup, popupMode } from '#lib/stores/map.js';
-	import { helpOpen, preferences } from '#lib/stores/preferences.js';
 	import {
+		desktop,
+		helpOpen,
+		preferences,
+		sheet,
+		timeSelectorCollapsed
+	} from '#lib/stores/preferences.js';
+	import {
+		domain,
 		domainSelectionOpen,
 		pressureLevelsSelectionOpen,
 		variableSelectionExtended,
 		variableSelectionOpen
 	} from '#lib/stores/variables.js';
 
+	import { setGlobe, setHillshade } from '#lib/map-controls.js';
 	import { refreshPopup, switchPopupMode } from '#lib/popup.js';
+	import { cycleTheme } from '#lib/theme.js';
 
 	const keyDownEvent = (event: KeyboardEvent) => {
 		// Ignore shortcuts when focus is inside an editable element, except for Escape
@@ -27,6 +37,9 @@
 			target instanceof HTMLSelectElement ||
 			target.isContentEditable;
 		if (isEditable && event.key !== 'Escape') return;
+		// With ctrl, alt or the command key a letter belongs to the browser
+		// (print, find, copy); only the arrow keys take ctrl here
+		if ((event.ctrlKey || event.metaKey || event.altKey) && event.key.length === 1) return;
 
 		// Help Dialog and Popup actions
 		if (event.key === 'h') {
@@ -53,6 +66,45 @@
 			preferences.update((prefs) => ({ ...prefs, popupGridCell: !prefs.popupGridCell }));
 			toast.info('Grid cell highlight: ' + (get(preferences).popupGridCell ? 'On' : 'Off'));
 			refreshPopup();
+			return;
+		}
+
+		// What the settings pane has a switch for, and the buttons on the map
+		if (event.key === 's') {
+			sheet.set(!get(sheet));
+			return;
+		}
+		if (event.key === 't') {
+			toast.info('Theme: ' + cycleTheme());
+			return;
+		}
+		if (event.key === 'o') {
+			const on = !get(preferences).globe;
+			setGlobe(on);
+			toast.info('Globe: ' + (on ? 'On' : 'Off'));
+			return;
+		}
+		if (event.key === 'r') {
+			const on = !get(preferences).hillshade;
+			setHillshade(on);
+			toast.info('Hillshade: ' + (on ? 'On' : 'Off'));
+			return;
+		}
+		if (event.key === 'x') {
+			toggleCompare(get(domain));
+			return;
+		}
+		if (event.key === 'f') {
+			// Only a narrow screen folds its time selector
+			if (!desktop.current) timeSelectorCollapsed.update((collapsed) => !collapsed);
+			return;
+		}
+		if (event.key === ' ') {
+			// On a button, a switch or a link the space bar presses that
+			if (target.closest('button, a, [role="button"], [role="switch"], [role="option"]')) return;
+			// Not a page scroll
+			event.preventDefault();
+			get(animationToggle)?.();
 			return;
 		}
 

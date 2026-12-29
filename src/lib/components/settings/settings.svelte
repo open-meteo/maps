@@ -1,6 +1,7 @@
 <script lang="ts">
-	import { sheet } from '#lib/stores/preferences.js';
+	import { helpOpen, sheet } from '#lib/stores/preferences.js';
 
+	import * as Kbd from '#lib/components/ui/kbd/index.js';
 	import * as Sheet from '#lib/components/ui/sheet/index.js';
 
 	import ArrowsSettings from './arrows-settings.svelte';
@@ -10,6 +11,7 @@
 	import GpuSettings from './gpu-settings.svelte';
 	import GridSettings from './grid-settings.svelte';
 	import InterpolationSettings from './interpolation-settings.svelte';
+	import MapSettings from './map-settings.svelte';
 	import OpacitySetting from './opacity-setting.svelte';
 	import PopupSettings from './popup-settings.svelte';
 	import RendererSettings from './renderer-settings.svelte';
@@ -30,6 +32,19 @@
 		<div
 			class="flex flex-col px-6 pt-12 pb-18 gap-2 min-h-full overflow-y-scroll overscroll-contain"
 		>
+			<!-- The help has no button on the map; it opens over the map, so the
+			     pane makes way for it -->
+			<button
+				class="flex cursor-pointer items-center gap-3 rounded-md py-1 text-left text-sm underline-offset-4 hover:underline"
+				onclick={() => {
+					$sheet = false;
+					$helpOpen = true;
+				}}
+			>
+				Help and keyboard shortcuts
+				<Kbd.Root class="ml-auto">h</Kbd.Root>
+			</button>
+			<MapSettings />
 			<UnitSettings />
 			<RendererSettings />
 			<GridSettings />

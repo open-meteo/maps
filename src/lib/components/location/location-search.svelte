@@ -1,4 +1,5 @@
 <script lang="ts">
+	import LocateFixedIcon from '@lucide/svelte/icons/locate-fixed';
 	import StarIcon from '@lucide/svelte/icons/star';
 	import XIcon from '@lucide/svelte/icons/x';
 
@@ -6,6 +7,7 @@
 		type GeoLocation,
 		addRecentLocation,
 		formatCoordinates,
+		locating,
 		locationSearchOpen,
 		removeRecentLocation,
 		selectedLocation,
@@ -18,6 +20,7 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 
 	import { clearLocation, setLocation } from '#lib/location.js';
+	import { hideMyPosition, showMyPosition } from '#lib/map-controls.js';
 
 	const GEOCODING_URL = 'https://geocoding-api.open-meteo.com/v1/search';
 	// Shorter queries are rejected by the API
@@ -97,6 +100,12 @@
 		$locationSearchOpen = false;
 	};
 
+	const toggleMyPosition = () => {
+		if ($locating) hideMyPosition();
+		else showMyPosition();
+		$locationSearchOpen = false;
+	};
+
 	const remove = () => {
 		clearLocation();
 		$locationSearchOpen = false;
@@ -170,7 +179,7 @@
 		showCloseButton={false}
 	>
 		<Dialog.Header class="px-3 pt-2.5">
-			<Dialog.Title class="text-sm">Search location</Dialog.Title>
+			<Dialog.Title class="text-sm">Location</Dialog.Title>
 		</Dialog.Header>
 		<!-- Results come ranked from the API; cmdk's own filter would re-order and drop them -->
 		<Command.Root class="max-h-[min(28rem,70dvh)] bg-transparent!" shouldFilter={false}>
@@ -182,6 +191,17 @@
 			/>
 			<Command.List class="max-h-full">
 				{#if !searching}
+					<!-- The visitor's own position, which has no button on the map -->
+					<Command.Group>
+						<Command.Item
+							value="my-position"
+							class="hover:bg-primary/20! cursor-pointer"
+							onSelect={toggleMyPosition}
+						>
+							<LocateFixedIcon class="size-6 shrink-0 p-0.5 {$locating ? 'text-sky-500' : ''}" />
+							{$locating ? 'Stop showing my position' : 'Use my position'}
+						</Command.Item>
+					</Command.Group>
 					{#if $storedFavoriteLocations.length > 0}
 						<Command.Group heading="Favourites">
 							{#each $storedFavoriteLocations as location (location.id)}

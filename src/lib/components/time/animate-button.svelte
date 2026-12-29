@@ -3,6 +3,7 @@
 
 	import { toast } from 'svelte-sonner';
 
+	import { animationToggle } from '#lib/stores/keyboard.js';
 	import { loading } from '#lib/stores/preferences.js';
 	import { animating, metaJson, modelRun, time } from '#lib/stores/time.js';
 	import { domain as domainStore, variable as variableStore } from '#lib/stores/variables.js';
@@ -185,9 +186,13 @@
 		if (playing && !running) stop();
 	});
 
+	// The space bar does what the button does (keyboard-handler.svelte)
+	animationToggle.set(() => (playing ? stop() : play()));
+
 	onDestroy(() => {
 		stop();
 		unsubscribeAnimating();
+		animationToggle.set(undefined);
 	});
 
 	const onKeydown = (e: KeyboardEvent) => {
@@ -221,8 +226,8 @@
 		title={playing
 			? buffering
 				? 'Buffering…'
-				: 'Pause the animation'
-			: `Play the map forward from the selected time, over ${animateRanges.get(selectedRange)}`}
+				: 'Pause the animation (Space)'
+			: `Play the map forward from the selected time, over ${animateRanges.get(selectedRange)} (Space)`}
 	>
 		<svg
 			xmlns="http://www.w3.org/2000/svg"

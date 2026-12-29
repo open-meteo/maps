@@ -17,6 +17,9 @@ export const selectedLocation: Writable<SelectedLocation | undefined> = writable
 
 export const locationSearchOpen = writable(false);
 
+/** The visitor's own position is shown on the map, followed or left behind by a pan. */
+export const locating = writable(false);
+
 /** A geocoding result as the search lists it and the favourite and recent lists keep it */
 export interface GeoLocation {
 	id: number;
