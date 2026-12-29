@@ -43,8 +43,9 @@
 </script>
 
 {#if $preferences.showScale}
+	<!-- Moves with the time selector as that folds and unfolds, at its pace -->
 	<div
-		class="absolute z-60 {!desktop.current
+		class="absolute z-60 transition-[bottom] duration-200 {!desktop.current
 			? $timeSelectorCollapsed
 				? 'bottom-21'
 				: 'bottom-33'
