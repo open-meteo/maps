@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { IMAGERY_LAYER, withImagery, withMapOpacity } from '#lib/basemap.js';
+import { IMAGERY_LAYER, setBasemapOpacity, withImagery, withMapOpacity } from '#lib/basemap.js';
 import { BEFORE_LAYER_RASTER, BEFORE_LAYER_VECTOR_WATER_CLIP } from '#lib/constants.js';
 
-import type { StyleSpecification } from 'maplibre-gl';
+import type { Map as MapLibreMap, StyleSpecification } from 'maplibre-gl';
 
 const source = { source: 'openmaptiles' };
 // As the basemap styles are written: colours as rgba(), opacities as numbers
@@ -41,6 +41,13 @@ const style = {
 			}
 		},
 		{ id: BEFORE_LAYER_VECTOR_WATER_CLIP, type: 'fill', ...source, 'source-layer': 'water' },
+		{
+			id: 'water-lines',
+			type: 'line',
+			...source,
+			'source-layer': 'water',
+			paint: { 'line-color': 'rgba(0, 0, 0, 0.75)' }
+		},
 		{
 			id: 'admin_country',
 			type: 'line',
@@ -87,6 +94,8 @@ describe('withImagery', () => {
 			'water',
 			IMAGERY_LAYER,
 			BEFORE_LAYER_VECTOR_WATER_CLIP,
+			// The coast is the outline of the ocean
+			'water-lines',
 			'admin_country',
 			'place_label_other'
 		]);
@@ -194,5 +203,46 @@ describe('withMapOpacity', () => {
 
 	it('draws the style as it is at full opacity', () => {
 		expect(opacities(100)).toMatchObject({ background: 1, water: 0.7 });
+	});
+});
+
+describe('setBasemapOpacity', () => {
+	/** A map with `built` on it, as far as the slider touches one. */
+	const mapWith = (built: StyleSpecification) => {
+		const paints = new Map(
+			built.layers.map((layer) => [layer.id, { ...(layer.paint as Record<string, unknown>) }])
+		);
+		const map = {
+			getLayer: (id: string) => (paints.has(id) ? { id } : undefined),
+			getPaintProperty: (id: string, property: string) => paints.get(id)?.[property],
+			setPaintProperty: (id: string, property: string, value: unknown) => {
+				paints.get(id)![property] = value;
+			}
+		} as unknown as MapLibreMap;
+		return { map, paint: (id: string) => paints.get(id)! };
+	};
+
+	it('turns borders, coast and labels black and white as the slider crosses 80%', () => {
+		const { map, paint } = mapWith(withImagery(style, { opacity: 100, labels: true }));
+
+		setBasemapOpacity(map, 40);
+		expect(paint(IMAGERY_LAYER)['raster-opacity']).toBe(0.4);
+		expect(paint('place_label_other')['text-color']).toBe('rgba(0, 0, 0, 0.9)');
+		expect(paint('place_label_other')['text-halo-color']).toBe('rgba(255, 255, 255, 0.75)');
+		expect(paint('water-lines')['line-color']).toBe('rgba(0, 0, 0, 0.75)');
+
+		setBasemapOpacity(map, 85);
+		expect(paint('place_label_other')['text-color']).toBe('rgba(255, 255, 255, 0.9)');
+		expect(paint('water-lines')['line-color']).toBe('rgba(255, 255, 255, 0.75)');
+	});
+
+	it('fades the plain map from the opacity of the style, not from where the slider was', () => {
+		const { map, paint } = mapWith(withMapOpacity(style, 50));
+
+		setBasemapOpacity(map, 20);
+		expect(paint('water')['fill-opacity']).toBeCloseTo(0.14);
+		setBasemapOpacity(map, 100);
+		expect(paint('water')['fill-opacity']).toBeCloseTo(0.7);
+		expect(paint('background')['background-opacity']).toBe(1);
 	});
 });

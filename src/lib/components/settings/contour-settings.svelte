@@ -10,6 +10,7 @@
 
 	import { changeOMfileURL } from '#lib/layers.js';
 
+	import SettingsRow from './settings-row.svelte';
 	import SettingsSection from './settings-section.svelte';
 
 	// Whether contours are drawn is decided per source in the chart editor;
@@ -25,8 +26,8 @@
 	};
 </script>
 
-<SettingsSection title="Contour settings">
-	<div class="mt-3 flex gap-3">
+<SettingsSection title="Contours">
+	<SettingsRow label="Interval on the colour scale's breakpoints" for="breakpoints">
 		<Switch
 			id="breakpoints"
 			class="cursor-pointer"
@@ -39,10 +40,7 @@
 				}
 			}}
 		/>
-		<Label class="cursor-pointer" for="breakpoints"
-			>Interval on breakpoints {breakpoints ? 'on' : 'off'}</Label
-		>
-	</div>
+	</SettingsRow>
 	<div class="mt-3 flex gap-3 duration-300 {breakpoints ? 'opacity-50' : ''}">
 		<input
 			disabled={breakpoints}

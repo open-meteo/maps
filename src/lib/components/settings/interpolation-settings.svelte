@@ -4,11 +4,11 @@
 	import { colorBlend as cB, interpolation as iP } from '#lib/stores/preferences.js';
 
 	import Button from '#lib/components/ui/button/button.svelte';
-	import { Label } from '#lib/components/ui/label/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
 
 	import { changeOMfileURL } from '#lib/layers.js';
 
+	import SettingsRow from './settings-row.svelte';
 	import SettingsSection from './settings-section.svelte';
 
 	import type { InterpolationMethod } from '@openmeteo/weather-map-layer';
@@ -53,12 +53,12 @@
 	</div>
 	<p class="mt-1 text-xs opacity-60">×N = approx. render cost relative to nearest</p>
 
-	<h3 class="mt-4 font-semibold">Colour blending</h3>
-	<p class="text-xs opacity-75">
-		Interpolate colours between bands instead of hard steps — anti-aliases band edges.
-	</p>
-	<div class="mt-2 flex cursor-pointer gap-3">
-		<Switch id="color-blend" checked={colorBlend} onCheckedChange={toggleColorBlend} />
-		<Label for="color-blend">Blend between bands {colorBlend ? 'on' : 'off'}</Label>
+	<div class="mt-2">
+		<SettingsRow label="Colour blending" for="color-blend">
+			<Switch id="color-blend" checked={colorBlend} onCheckedChange={toggleColorBlend} />
+		</SettingsRow>
+		<p class="text-xs opacity-75">
+			Interpolate colours between bands instead of hard steps — anti-aliases band edges.
+		</p>
 	</div>
 </SettingsSection>
