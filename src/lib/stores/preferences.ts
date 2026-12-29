@@ -108,9 +108,12 @@ export const renderer: Persisted<Renderer> = persisted<Renderer>('renderer', DEF
 export type Basemap = 'map' | 'imagery';
 export const DEFAULT_BASEMAP: Basemap = 'map';
 export const basemap: Persisted<Basemap> = persisted<Basemap>('basemap', DEFAULT_BASEMAP);
-/** How much of the imagery shows over the map beneath it, 0 to 100. */
-export const DEFAULT_IMAGERY_OPACITY = 100;
-export const imageryOpacity = persisted('imagery-opacity', DEFAULT_IMAGERY_OPACITY);
+/**
+ * How strong the basemap is drawn, 0 to 100: the imagery over the map beneath
+ * it, or the plain map over the page.
+ */
+export const DEFAULT_BASEMAP_OPACITY = 100;
+export const basemapOpacity = persisted('basemap-opacity', DEFAULT_BASEMAP_OPACITY);
 /** The borders and labels of the map stay on top of the imagery. */
 export const DEFAULT_IMAGERY_LABELS = true;
 export const imageryLabels = persisted('imagery-labels', DEFAULT_IMAGERY_LABELS);
@@ -226,7 +229,7 @@ export const resetStates = async () => {
 	tileSizeSet.set(false);
 	renderer.set(DEFAULT_RENDERER);
 	basemap.set(DEFAULT_BASEMAP);
-	imageryOpacity.set(DEFAULT_IMAGERY_OPACITY);
+	basemapOpacity.set(DEFAULT_BASEMAP_OPACITY);
 	imageryLabels.set(DEFAULT_IMAGERY_LABELS);
 	gpuRenderOptions.set(defaultGpuRenderOptions);
 

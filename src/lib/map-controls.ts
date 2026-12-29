@@ -16,16 +16,16 @@ import { map as m } from '#lib/stores/map.js';
 import { omProtocolSettings } from '#lib/stores/om-protocol-settings.js';
 import {
 	basemap,
+	basemapOpacity,
 	defaultPreferences,
 	imageryLabels,
-	imageryOpacity,
 	preferences as p
 } from '#lib/stores/preferences.js';
 import { domain as d } from '#lib/stores/variables.js';
 
 import { BEFORE_LAYER_RASTER, HILLSHADE_LAYER } from '#lib/constants.js';
 
-import { setImageryOpacity, withImagery } from './basemap';
+import { setBasemapOpacity, withImagery, withMapOpacity } from './basemap';
 import { reloadCompareStyle } from './compare';
 import { addOmFileLayers } from './layers';
 import { LOCATION_ZOOM, clearLocation } from './location';
@@ -79,9 +79,9 @@ export const createMap = async (container: HTMLElement) => {
 
 	setMapControlSettings();
 
-	// The slider moves the imagery of the style on the map; a style loaded
+	// The slider moves the basemap of the style on the map; a style loaded
 	// later reads the store itself
-	imageryOpacity.subscribe((opacity) => setImageryOpacity(map, opacity));
+	basemapOpacity.subscribe((opacity) => setBasemapOpacity(map, opacity));
 
 	// update bounds when new tiles are requested, to trigger new data ranges loading if necessary
 	map.on('dataloading', () => {
@@ -188,9 +188,10 @@ export const getStyle = async () => {
 	).then((r) => r.json());
 
 	const projected = preferences.globe ? { ...style, projection: { type: 'globe' } } : style;
+	const opacity = get(basemapOpacity);
 	return get(basemap) === 'imagery'
-		? withImagery(projected, { opacity: get(imageryOpacity), labels: get(imageryLabels) })
-		: projected;
+		? withImagery(projected, { opacity, labels: get(imageryLabels) })
+		: withMapOpacity(projected, opacity);
 };
 
 export const terrainHandler = () => {

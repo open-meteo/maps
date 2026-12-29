@@ -494,7 +494,7 @@
 					</div>
 					<div>
 						<b>Basemap</b> - What the weather is drawn over: the plain map, or aerial and satellite imagery.
-						The imagery can be faded towards the map beneath it, and keeps the borders and labels of the
+						Either can be faded with the opacity slider. The imagery keeps the borders and labels of the
 						map on top unless they are switched off.
 					</div>
 					<div>

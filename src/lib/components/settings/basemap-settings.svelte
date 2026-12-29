@@ -3,8 +3,8 @@
 		type Basemap,
 		DEFAULT_BASEMAP,
 		basemap,
-		imageryLabels,
-		imageryOpacity
+		basemapOpacity,
+		imageryLabels
 	} from '#lib/stores/preferences.js';
 
 	import Button from '#lib/components/ui/button/button.svelte';
@@ -36,20 +36,20 @@
 			onclick={() => setBasemap('imagery')}>Imagery</Button
 		>
 	</div>
+	<div class="mt-3 flex gap-3">
+		<Label for="basemap_opacity">Opacity:</Label>
+		<!-- The map follows the store while the slider moves (map-controls.ts) -->
+		<input
+			id="basemap_opacity"
+			class="w-25 delay-75 duration-200"
+			type="range"
+			min="0"
+			max="100"
+			bind:value={$basemapOpacity}
+		/>
+		{$basemapOpacity}
+	</div>
 	{#if $basemap === 'imagery'}
-		<div class="mt-3 flex gap-3">
-			<Label for="imagery_opacity">Opacity:</Label>
-			<!-- The map follows the store while the slider moves (map-controls.ts) -->
-			<input
-				id="imagery_opacity"
-				class="w-25 delay-75 duration-200"
-				type="range"
-				min="0"
-				max="100"
-				bind:value={$imageryOpacity}
-			/>
-			{$imageryOpacity}
-		</div>
 		<div class="mt-3 flex cursor-pointer gap-3">
 			<!-- Which layers of the map show is decided where the style is built -->
 			<Switch id="imagery_labels" bind:checked={$imageryLabels} onCheckedChange={reloadStyles} />
@@ -61,9 +61,11 @@
 			Aerial and satellite imagery from
 			<a class="underline" href="https://mapterhorn.com/" target="_blank" rel="noreferrer"
 				>Mapterhorn</a
-			>, optionally with the borders and labels of the map on top.
+			>, faded towards the map beneath it by the slider. Borders and labels are white from 80%
+			opacity on and black below.
 		{:else}
-			The plain map, in the light or dark colours of the page.
+			The plain map, in the light or dark colours of the page. The slider fades it; borders and
+			labels stay.
 		{/if}
 	</p>
 </SettingsSection>
