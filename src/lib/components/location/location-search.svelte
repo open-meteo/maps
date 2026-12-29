@@ -13,6 +13,7 @@
 		storedRecentLocations,
 		toggleFavoriteLocation
 	} from '#lib/stores/location.js';
+	import { desktop } from '#lib/stores/preferences.js';
 
 	import * as Command from '#lib/components/ui/command/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
@@ -86,6 +87,31 @@
 	$effect(() => {
 		if (!$locationSearchOpen) query = '';
 	});
+
+	// What is in sight of the page while the dialog is open. A phone's keyboard
+	// covers the lower part of the screen, and not every browser resizes the
+	// page for it: the middle of the page, where a dialog sits, can then be
+	// under the keyboard. The visual viewport is the part still in sight.
+	let inSight = $state<{ top: number; height: number }>();
+	$effect(() => {
+		const viewport = window.visualViewport;
+		if (!$locationSearchOpen || !viewport) return;
+		const update = () => {
+			inSight = { top: viewport.offsetTop, height: viewport.height };
+		};
+		update();
+		viewport.addEventListener('resize', update);
+		viewport.addEventListener('scroll', update);
+		return () => {
+			viewport.removeEventListener('resize', update);
+			viewport.removeEventListener('scroll', update);
+		};
+	});
+	// A narrow screen puts the dialog at the top of what is in sight, with its
+	// list ending above the keyboard; a wide one has room to keep it centred
+	const MARGIN_PX = 12;
+	const HEADER_PX = 36;
+	const placement = $derived(!desktop.current && inSight ? inSight : undefined);
 
 	const pick = (location: GeoLocation) => {
 		addRecentLocation(location);
@@ -166,14 +192,23 @@
 
 <Dialog.Root bind:open={$locationSearchOpen}>
 	<Dialog.Content
-		class="bg-glass/85! z-100 gap-0 rounded border-none p-0 backdrop-blur-sm sm:max-w-100"
+		class="bg-glass/85! z-100 gap-0 rounded border-none p-0 backdrop-blur-sm sm:max-w-100 {placement
+			? 'translate-y-0'
+			: ''}"
+		style={placement ? `top: ${placement.top + MARGIN_PX}px` : undefined}
 		showCloseButton={false}
 	>
 		<Dialog.Header class="px-3 pt-2.5">
 			<Dialog.Title class="text-sm">Search location</Dialog.Title>
 		</Dialog.Header>
 		<!-- Results come ranked from the API; cmdk's own filter would re-order and drop them -->
-		<Command.Root class="max-h-[min(28rem,70dvh)] bg-transparent!" shouldFilter={false}>
+		<Command.Root
+			class="max-h-[min(28rem,70dvh)] bg-transparent!"
+			style={placement
+				? `max-height: min(28rem, ${placement.height - 2 * MARGIN_PX - HEADER_PX}px)`
+				: undefined}
+			shouldFilter={false}
+		>
 			<Command.Input
 				class="border-none ring-0"
 				placeholder="Search city or place..."
