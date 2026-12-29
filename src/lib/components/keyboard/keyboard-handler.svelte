@@ -28,6 +28,20 @@
 	import { refreshPopup, switchPopupMode } from '#lib/popup.js';
 	import { cycleTheme } from '#lib/theme.js';
 
+	// How long the variable panel takes to slide in (selection-panel.svelte).
+	// What opens from it is placed by where its button is at that moment.
+	const PANEL_SLIDE_MS = 300;
+
+	/** Run `action` on the variable panel, sliding it in first where it is closed. */
+	const onPanel = (action: () => void) => {
+		if (get(variableSelectionExtended)) {
+			action();
+			return;
+		}
+		variableSelectionExtended.set(true);
+		setTimeout(action, PANEL_SLIDE_MS);
+	};
+
 	const keyDownEvent = (event: KeyboardEvent) => {
 		// Ignore shortcuts when focus is inside an editable element, except for Escape
 		const target = event.target as HTMLElement;
@@ -137,27 +151,29 @@
 			return;
 		}
 
-		const canNavigateSelection = get(variableSelectionExtended) && !selectionOverlayOpen;
-
-		if (canNavigateSelection && !event.ctrlKey) {
+		// The other keys of the panel bring it in first where it is closed
+		if (!selectionOverlayOpen && !event.ctrlKey) {
 			if (event.key === 'a') {
 				// Routed through the panel's button rather than the dialog's open
 				// flag: the flag alone opens a dialog whose picks go nowhere, since
 				// the panel owns the add-to-chart handler
 				event.preventDefault();
-				const addButton = document.querySelector('[data-add-variable]') as HTMLElement | null;
-				addButton?.click();
+				onPanel(() => {
+					const addButton = document.querySelector('[data-add-variable]') as HTMLElement | null;
+					addButton?.click();
+				});
 				return;
 			}
 			if (event.key === 'd') {
-				domainSelectionOpen.set(true);
+				onPanel(() => domainSelectionOpen.set(true));
 				return;
 			}
 			if (event.key === 'l') {
 				// Only when a level selector is rendered, else the open flag
-				// would stay stuck and block the other shortcuts
+				// would stay stuck and block the other shortcuts. The panel is
+				// rendered while it is closed too, so this can tell beforehand.
 				if (document.querySelector('[data-level-select]')) {
-					pressureLevelsSelectionOpen.set(true);
+					onPanel(() => pressureLevelsSelectionOpen.set(true));
 				}
 				return;
 			}
