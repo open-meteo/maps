@@ -115,6 +115,9 @@ export const buildRenderState = (
 	// Without float render targets the particle pass cannot draw: the animated
 	// wind style falls back to plain GPU arrows.
 	const particlesSupported = detectGpuSupport().particles;
+	// The lattice the GPU layer traces contour lines on needs them as well:
+	// without, the lines come with their labels from the tiles.
+	const gpuContours = !cpu && particlesSupported;
 	const rasters: GpuRasterSlotSpec[] = [];
 	const vectors: FrameChannel[] = [];
 	for (const source of sources) {
@@ -182,7 +185,7 @@ export const buildRenderState = (
 		}
 		// Contour lines render in-shader (they morph with the temporal blend and
 		// have no tile seams); the CPU channel below only contributes the labels.
-		if (source.contours && !cpu) {
+		if (source.contours && gpuContours) {
 			rasters.push({
 				key: `${sourceKey(source)}:contours`,
 				url,
@@ -196,7 +199,7 @@ export const buildRenderState = (
 			vectors.push(
 				vectorChannel(sourceKey(source), url, {
 					contours: !!source.contours,
-					contourLines: cpu,
+					contourLines: !gpuContours,
 					arrows: cpuArrows,
 					// The particle style never reaches the CPU channel; keep its
 					// arrowStyle a valid icon alphabet. Barbs encode knots, so

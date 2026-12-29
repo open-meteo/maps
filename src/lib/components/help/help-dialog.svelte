@@ -8,34 +8,35 @@
 
 	const smallerDesktop = new MediaQuery('min-width: 640px');
 
-	// What the settings pane holds, grouped by what a setting changes
+	// The settings pane, group by group and in its order
 	const settingsHelp: { title: string; items: [name: string, text: string][] }[] = [
 		{
 			title: 'Map',
 			items: [
+				['Theme', 'Light, dark, or following the device.'],
 				[
-					'Map',
-					'Theme (light, dark or following the device), globe projection, hillshade, and 3D terrain, which builds on the hillshade.'
+					'Globe and terrain',
+					'Globe projection, hillshade, and 3D terrain, which builds on the hillshade.'
+				],
+				[
+					'Clip water',
+					'Covers the oceans, for variables that only mean something on land, like soil temperature.'
+				],
+				[
+					'Domain borders',
+					'Outlines where each model of a seamless domain takes over. Only listed while a seamless domain is selected.'
 				],
 				[
 					'Basemap',
 					'What the weather is drawn over: the plain map, or aerial and satellite imagery. Either fades with the opacity slider; the imagery keeps borders and labels on top unless they are switched off.'
-				],
-				[
-					'Clip Water',
-					'Covers the oceans, for variables that only mean something on land, like soil temperature.'
-				],
-				[
-					'Seamless Borders',
-					'Outlines where each model of a seamless domain takes over. Only listed while a seamless domain is selected.'
 				]
 			]
 		},
 		{
 			title: 'Weather',
 			items: [
-				['Raster Opacity', 'How strongly the weather covers the basemap.'],
-				['Grid', 'Marks every grid point of the model with an orange dot.'],
+				['Raster opacity', 'How strongly the weather covers the basemap.'],
+				['Grid points', 'Marks every grid point of the model with an orange dot.'],
 				[
 					'Interpolation',
 					'How values are sampled between grid points, from Nearest to Monotone, each with its approximate render cost. Colour blending fades between the colours of the scale instead of drawing hard bands.'
@@ -68,12 +69,12 @@
 					'Auto, GPU or CPU. GPU draws rasters, arrows, contour lines and the animated flow as WebGL layers; CPU renders everything as tiles. Auto takes the GPU unless the browser renders WebGL in software.'
 				],
 				[
-					'GPU rendering',
-					'Temporal animation morphs one time step into the next; switched off, the map snaps once the new step has loaded.'
+					'Blend between time steps',
+					'Only with GPU rendering. Morphs one time step into the next; switched off, the map snaps once the new step has loaded.'
 				],
 				[
-					'Tile Size',
-					'Pixel size of the generated tiles, 512 by default. Smaller tiles render faster; larger ones look smoother and take longer.'
+					'Tile size',
+					'Only with CPU rendering. Pixel size of the generated tiles, 512 by default. Smaller tiles render faster; larger ones look smoother and take longer.'
 				],
 				[
 					'Cache',
@@ -83,7 +84,7 @@
 					'Data endpoint',
 					'The server the weather data is requested from, optionally a custom one; whether to switch to S3 when rate limited and whether reaching the limits is announced.'
 				],
-				['States', 'Resets every stored setting and clears the URL parameters.']
+				['Reset', 'Resets every stored setting and clears the URL parameters.']
 			]
 		}
 	];

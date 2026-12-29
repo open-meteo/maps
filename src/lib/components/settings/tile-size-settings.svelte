@@ -20,7 +20,7 @@
 	});
 </script>
 
-<SettingsSection title="Tile Size settings">
+<SettingsSection title="Tile size">
 	<div class="mt-3 flex gap-3 flex-wrap">
 		<Button
 			class="min-w-16 cursor-pointer {tileSize === 64 ? 'bg-primary' : 'bg-primary/75'}"

@@ -8,12 +8,12 @@
 	} from '#lib/stores/preferences.js';
 
 	import Button from '#lib/components/ui/button/button.svelte';
-	import { Label } from '#lib/components/ui/label/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
 
 	import { reloadStyles } from '#lib/map-controls.js';
 	import { updateUrl } from '#lib/url.js';
 
+	import SettingsRow from './settings-row.svelte';
 	import SettingsSection from './settings-section.svelte';
 
 	const setBasemap = (value: Basemap) => {
@@ -36,26 +36,26 @@
 			onclick={() => setBasemap('imagery')}>Imagery</Button
 		>
 	</div>
-	<div class="mt-3 flex gap-3">
-		<Label for="basemap_opacity">Opacity:</Label>
-		<!-- The map follows the store while the slider moves (map-controls.ts) -->
-		<input
-			id="basemap_opacity"
-			class="w-25 delay-75 duration-200"
-			type="range"
-			min="0"
-			max="100"
-			bind:value={$basemapOpacity}
-		/>
-		{$basemapOpacity}
+	<div class="mt-2">
+		<SettingsRow label="Opacity" for="basemap_opacity">
+			<!-- The map follows the store while the slider moves (map-controls.ts) -->
+			<input
+				id="basemap_opacity"
+				class="w-25 delay-75 duration-200"
+				type="range"
+				min="0"
+				max="100"
+				bind:value={$basemapOpacity}
+			/>
+			<span class="w-7 text-right tabular-nums">{$basemapOpacity}</span>
+		</SettingsRow>
+		{#if $basemap === 'imagery'}
+			<SettingsRow label="Borders and labels" for="imagery_labels">
+				<!-- Which layers of the map show is decided where the style is built -->
+				<Switch id="imagery_labels" bind:checked={$imageryLabels} onCheckedChange={reloadStyles} />
+			</SettingsRow>
+		{/if}
 	</div>
-	{#if $basemap === 'imagery'}
-		<div class="mt-3 flex cursor-pointer gap-3">
-			<!-- Which layers of the map show is decided where the style is built -->
-			<Switch id="imagery_labels" bind:checked={$imageryLabels} onCheckedChange={reloadStyles} />
-			<Label for="imagery_labels">Borders and labels {$imageryLabels ? 'on' : 'off'}</Label>
-		</div>
-	{/if}
 	<p class="mt-2 text-xs opacity-75">
 		{#if $basemap === 'imagery'}
 			Aerial and satellite imagery from

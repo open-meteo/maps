@@ -25,10 +25,8 @@
 	};
 </script>
 
-<div class="mt-auto justify-self-end">
-	<SettingsSection title="States">
-		<div class="mt-3">
-			<Button class="cursor-pointer" onclick={reset}>Reset all states</Button>
-		</div>
-	</SettingsSection>
-</div>
+<SettingsSection title="Reset">
+	<div class="mt-3">
+		<Button class="cursor-pointer" onclick={reset}>Reset all settings</Button>
+	</div>
+</SettingsSection>

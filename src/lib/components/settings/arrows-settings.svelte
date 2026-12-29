@@ -225,7 +225,13 @@
 
 <svelte:window bind:innerWidth={viewportWidth} bind:innerHeight={viewportHeight} />
 
-<SettingsSection title="Arrows settings">
+<!-- Every control here is off without arrows on the map: a line says so in their place -->
+<SettingsSection
+	title="Arrows"
+	instead={arrows
+		? undefined
+		: 'No variable on the map draws arrows. The chart editor turns them on per variable.'}
+>
 	<div class="mt-3 flex flex-col gap-2" role="radiogroup" aria-label="Arrow style">
 		{#each styles as style (style.value)}
 			{@const selected = arrowStyle === style.value}

@@ -6,19 +6,19 @@
 	import { map, popup, popupMode } from '#lib/stores/map.js';
 	import { desktop, preferences } from '#lib/stores/preferences.js';
 
-	import { Label } from '#lib/components/ui/label/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
 
 	import { refreshPopup, renderPopup } from '#lib/popup.js';
 
+	import SettingsRow from './settings-row.svelte';
 	import SettingsSection from './settings-section.svelte';
 
 	let popupOn = $state(!!$popupMode);
 	let popupModeDrag = $state(!!$popupMode && $popupMode === 'drag');
 </script>
 
-<SettingsSection title="Popup settings">
-	<div class="mt-3 flex gap-3">
+<SettingsSection title="Popup">
+	<SettingsRow label="Show the popup" for="popup_on" key="p">
 		<Switch
 			id="popup_on"
 			class="cursor-pointer"
@@ -46,9 +46,12 @@
 				renderPopup(lastLngLat ?? $map.getCenter());
 			}}
 		/>
-		<Label class="cursor-pointer" for="popup_mode">Popup</Label>
-	</div>
-	<div class="mt-3 flex gap-3">
+	</SettingsRow>
+	<SettingsRow
+		label={$popupMode === 'follow' ? 'Draggable (now follows the mouse)' : 'Draggable'}
+		for="popup_mode"
+		disabled={!desktop.current || !$popupMode}
+	>
 		<Switch
 			id="popup_mode"
 			class="cursor-pointer"
@@ -67,15 +70,8 @@
 				);
 			}}
 		/>
-		<Label class="cursor-pointer" for="popup_mode"
-			>Popup mode: {$popupMode
-				? $popupMode === 'follow'
-					? 'Follows mouse'
-					: 'Draggable'
-				: 'Off'}</Label
-		>
-	</div>
-	<div class="mt-3 flex gap-3">
+	</SettingsRow>
+	<SettingsRow label="Grid cell highlight" for="popup_cell" key="g" disabled={!$popupMode}>
 		<Switch
 			id="popup_cell"
 			class="cursor-pointer"
@@ -86,8 +82,5 @@
 				refreshPopup();
 			}}
 		/>
-		<Label class="cursor-pointer" for="popup_cell"
-			>Grid cell highlight {$preferences.popupGridCell ? 'on' : 'off'}</Label
-		>
-	</div>
+	</SettingsRow>
 </SettingsSection>
