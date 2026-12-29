@@ -91,7 +91,8 @@
 			{/each}
 		</div>
 		<div class="mt-2 max-w-56 text-[11px] text-foreground/55">
-			The timeline marks time steps in GPU memory blue and those in the data cache orange.
+			The timeline marks time steps in GPU memory blue and those in the data cache orange, half
+			orange where the cache only has part of the view.
 		</div>
 	</Popover.Content>
 </Popover.Root>

@@ -55,6 +55,9 @@ export const SCRUB_FADE_MS = 120;
 // VRAM budget for the GPU layers' value-texture cache.
 export const DEFAULT_GPU_CACHE_MB = 256;
 
+/** Name of the Cache API cache the data blocks persist in. */
+export const BLOCK_CACHE_NAME = 'open-meteo-maps-cache-v1';
+
 // Preferences defaults
 export const DEFAULT_PREFERENCES = {
 	globe: false,

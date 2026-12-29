@@ -4,7 +4,7 @@
 	import { domainOptions, variableOptions } from '@openmeteo/weather-map-layer';
 	import { GPUInitializationError } from 'maplibre-gl';
 	import 'maplibre-gl/dist/maplibre-gl.css';
-	import { mode, userPrefersMode } from 'mode-watcher';
+	import { mode } from 'mode-watcher';
 	import { toast } from 'svelte-sonner';
 
 	import { activeChart } from '#lib/stores/chart.js';
@@ -20,9 +20,6 @@
 	import {
 		ClippingButton,
 		CompareButton,
-		DarkModeButton,
-		HelpButton,
-		HillshadeButton,
 		LocationSearchButton,
 		SettingsButton
 	} from '#lib/components/buttons/index.js';
@@ -47,6 +44,7 @@
 	import { addLocationMarker } from '#lib/location.js';
 	import {
 		addTerrainSource,
+		applyTerrainPreferences,
 		createMap,
 		getAppliedStyleMode,
 		reloadStyles
@@ -74,23 +72,19 @@
 	let mapReady = $state(false);
 	let webgl2Unavailable = $state(false);
 
-	const darkModeButton = new DarkModeButton();
-
 	// Before any data access: every request to the data API counts against the
 	// daily limit, and the wrapper also reroutes them once it is exhausted.
 	installRequestCounter();
 
 	// The single place that keeps the basemap in sync with the RESOLVED theme:
-	// covers the button cycle, an OS light/dark switch while the theme is
+	// covers the theme setting, an OS light/dark switch while the theme is
 	// 'system', and an embedder propagating its colour scheme into ours. The
 	// style only reloads when the resolved mode actually drifts from what the
 	// map has applied, so redundant transitions (e.g. picking 'system' on a
 	// dark OS while already dark) reload nothing.
 	$effect(() => {
 		const resolved = mode.current === 'dark' ? 'dark' : 'light';
-		void userPrefersMode.current; // icon shows the preference, not the resolved mode
 		if (!$map) return;
-		darkModeButton.refresh();
 		if (resolved !== getAppliedStyleMode()) {
 			reloadStyles();
 		}
@@ -116,9 +110,7 @@
 
 		$map.on('load', async () => {
 			$map.addControl(new LocationSearchButton());
-			$map.addControl(darkModeButton);
 			$map.addControl(new SettingsButton());
-			$map.addControl(new HelpButton());
 			$map.addControl(new ClippingButton());
 			$map.addControl(new CompareButton());
 
@@ -130,7 +122,7 @@
 
 			addTerrainSource($map);
 			addTerrainSource($map, 'terrainSource2');
-			$map.addControl(new HillshadeButton());
+			applyTerrainPreferences();
 			clippingPanel?.initTerraDraw();
 
 			addOmFileLayers();

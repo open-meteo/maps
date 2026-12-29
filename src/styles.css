@@ -219,6 +219,20 @@
 	backdrop-filter: blur(2px);
 }
 
+/* Pinching zooms a touch screen: its zoom buttons would only take room */
+@media (pointer: coarse) {
+	.maplibregl-ctrl-group button.maplibregl-ctrl-zoom-in,
+	.maplibregl-ctrl-group button.maplibregl-ctrl-zoom-out {
+		display: none;
+	}
+}
+
+/* The visitor's position is an entry of the location search; the control
+   that tracks it stays on the map without its button (map-controls.ts) */
+.maplibregl-ctrl-group:has(> .maplibregl-ctrl-geolocate) {
+	display: none;
+}
+
 /* Control positioning */
 .maplibregl-ctrl-top-right {
 	top: 36px;
@@ -254,6 +268,8 @@
 	   centre here, under the open attribution */
 	.maplibregl-ctrl-bottom-right {
 		bottom: 138px;
+		/* At the pace the time selector folds and unfolds, to stay on top of it */
+		transition: bottom 200ms var(--default-transition-timing-function);
 	}
 
 	/* The time selector folded down to its timeline (time-selector.svelte) */

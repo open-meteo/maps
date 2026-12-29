@@ -10,8 +10,9 @@ import {
 import * as maplibregl from 'maplibre-gl';
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import { mode } from 'mode-watcher';
+import { toast } from 'svelte-sonner';
 
-import { selectedLocation } from '#lib/stores/location.js';
+import { locating, selectedLocation } from '#lib/stores/location.js';
 import { map as m } from '#lib/stores/map.js';
 import { omProtocolSettings } from '#lib/stores/om-protocol-settings.js';
 import {
@@ -27,7 +28,7 @@ import { BEFORE_LAYER_RASTER, HILLSHADE_LAYER } from '#lib/constants.js';
 
 import { setBasemapOpacity, withImagery, withMapOpacity } from './basemap';
 import { reloadCompareStyle } from './compare';
-import { addOmFileLayers } from './layers';
+import { addOmFileLayers, reanchorRasterLayers } from './layers';
 import { LOCATION_ZOOM, clearLocation } from './location';
 import { updateUrl } from './url';
 
@@ -102,37 +103,36 @@ export const setMapControlSettings = () => {
 	map.addControl(
 		new maplibregl.NavigationControl({ visualizePitch: true, showZoom: true, showCompass: true })
 	);
+	// The visitor's position has no button of its own: it is the first entry of
+	// the location search (see showMyPosition). The control still has to be on
+	// the map to track and draw the position; its button is hidden (styles.css).
 	const geolocateControl = new maplibregl.GeolocateControl({
 		fitBoundsOptions: { maxZoom: 13.5 },
 		positionOptions: { enableHighAccuracy: true },
 		trackUserLocation: true
 	});
+	geolocate = geolocateControl;
 	// Once the visitor's position is shown its dot takes over: a searched place
 	// would be a second, identical dot. Fires per position update, so only the
 	// first one has anything to clear.
 	geolocateControl.on('geolocate', () => {
 		if (get(selectedLocation)) clearLocation();
 	});
-	// And the other way round: a picked place replaces the visitor's position,
-	// one dot and no camera snapping back. The control has no "off" call,
-	// trigger() walks its state machine: from the background state (tracking,
-	// but panned away) one step locks onto the visitor again and the second
-	// turns it off; the flight to the place follows in the same tick and
-	// overrides that first step's camera move.
-	const stopGeolocating = () => {
-		const state = geolocateControl._watchState;
-		if (!state || state === 'OFF') return;
-		if (state === 'BACKGROUND') geolocateControl.trigger();
-		geolocateControl.trigger();
-	};
+	const syncLocating = () => locating.set((geolocateControl._watchState ?? 'OFF') !== 'OFF');
+	for (const type of ['trackuserlocationstart', 'trackuserlocationend', 'geolocate'] as const) {
+		geolocateControl.on(type, syncLocating);
+	}
+	geolocateControl.on('error', () => {
+		syncLocating();
+		toast.error('Your position is not available');
+	});
+	// A picked place replaces the visitor's position, one dot and no camera
+	// snapping back; the flight to the place follows in the same tick and
+	// overrides the camera move of turning the position off.
 	selectedLocation.subscribe((location) => {
-		if (location) stopGeolocating();
+		if (location) hideMyPosition();
 	});
 	map.addControl(geolocateControl);
-
-	const globeControl = new maplibregl.GlobeControl();
-	map.addControl(globeControl);
-	globeControl._globeButton.addEventListener('click', () => globeHandler());
 
 	map.scrollZoom.setZoomRate(1 / 85);
 	map.scrollZoom.setWheelZoomRate(1 / 85);
@@ -194,18 +194,71 @@ export const getStyle = async () => {
 		: withMapOpacity(projected, opacity);
 };
 
-export const terrainHandler = () => {
-	const preferences = get(p);
-	preferences.terrain = !preferences.terrain;
-	p.set(preferences);
-	updateUrl('terrain', String(preferences.terrain), String(defaultPreferences.terrain));
+let geolocate: maplibregl.GeolocateControl | undefined;
+
+/** Show the visitor's position on the map and follow it. */
+export const showMyPosition = (): void => {
+	if (geolocate && (geolocate._watchState ?? 'OFF') !== 'ACTIVE_LOCK') geolocate.trigger();
 };
 
-export const globeHandler = () => {
-	const preferences = get(p);
-	preferences.globe = !preferences.globe;
-	p.set(preferences);
-	updateUrl('globe', String(preferences.globe), String(defaultPreferences.globe));
+/**
+ * Stop showing the visitor's position. The control has no "off" call,
+ * trigger() walks its state machine: from the background state (tracking, but
+ * panned away) one step locks onto the visitor again and the second turns it
+ * off.
+ */
+export const hideMyPosition = (): void => {
+	const state = geolocate?._watchState;
+	if (!geolocate || !state || state === 'OFF') return;
+	if (state === 'BACKGROUND') geolocate.trigger();
+	geolocate.trigger();
+};
+
+const TERRAIN = { source: 'terrainSource2', exaggeration: 1 };
+
+/** Draw the map as a globe, or flat. */
+export const setGlobe = (on: boolean): void => {
+	p.update((preferences) => ({ ...preferences, globe: on }));
+	updateUrl('globe', String(on), String(defaultPreferences.globe));
+	get(m)?.setProjection({ type: on ? 'globe' : 'mercator' });
+};
+
+/**
+ * Shade the relief of the terrain. 3D terrain only exists together with it:
+ * it goes when the hillshade goes, and comes back with it when it was on.
+ */
+export const setHillshade = (on: boolean): void => {
+	p.update((preferences) => ({ ...preferences, hillshade: on }));
+	updateUrl('hillshade', String(on), String(defaultPreferences.hillshade));
+	const map = get(m);
+	if (!map) return;
+	if (on) {
+		if (!map.getLayer(HILLSHADE_LAYER)) addHillshadeLayer(map);
+		// The weather rasters go under the hillshade
+		reanchorRasterLayers();
+		if (get(p).terrain) map.setTerrain(TERRAIN);
+	} else {
+		reanchorRasterLayers();
+		if (map.getLayer(HILLSHADE_LAYER)) map.removeLayer(HILLSHADE_LAYER);
+		map.setTerrain(null);
+	}
+};
+
+/** Raise the map into 3D terrain, while the hillshade is on. */
+export const setTerrain = (on: boolean): void => {
+	p.update((preferences) => ({ ...preferences, terrain: on }));
+	updateUrl('terrain', String(on), String(defaultPreferences.terrain));
+	const map = get(m);
+	if (map && get(p).hillshade) map.setTerrain(on ? TERRAIN : null);
+};
+
+/** Hillshade and 3D terrain as the preferences have them, once the terrain sources are in. */
+export const applyTerrainPreferences = (): void => {
+	const map = get(m);
+	const { hillshade, terrain } = get(p);
+	if (!map || !hillshade) return;
+	if (!map.getLayer(HILLSHADE_LAYER)) addHillshadeLayer(map);
+	if (terrain) map.setTerrain(TERRAIN);
 };
 
 export const reloadStyles = () => {
@@ -216,11 +269,11 @@ export const reloadStyles = () => {
 		reloadCompareStyle();
 		map.once('styledata', () => {
 			setTimeout(() => {
+				// The new style has neither terrain source: the one of the hillshade
+				// and the one 3D terrain is built from
 				addTerrainSource(map);
-				const preferences = get(p);
-				if (preferences.hillshade) {
-					addHillshadeLayer();
-				}
+				addTerrainSource(map, 'terrainSource2');
+				applyTerrainPreferences();
 				addOmFileLayers();
 			}, 50);
 		});
