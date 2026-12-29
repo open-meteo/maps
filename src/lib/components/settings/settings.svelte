@@ -16,6 +16,7 @@
 	import PopupSettings from './popup-settings.svelte';
 	import RendererSettings from './renderer-settings.svelte';
 	import SeamlessBorderSettings from './seamless-border-settings.svelte';
+	import SettingsGroup from './settings-group.svelte';
 	import StateSettings from './state-settings.svelte';
 	import TileSizeSettings from './tile-size-settings.svelte';
 	import UnitSettings from './unit-settings.svelte';
@@ -30,7 +31,7 @@
 		<!-- overscroll-contain: at either end of the list a touch scroll would
 		     otherwise carry on into the page and drag the whole viewport along -->
 		<div
-			class="flex flex-col px-6 pt-12 pb-18 gap-2 min-h-full overflow-y-scroll overscroll-contain"
+			class="flex flex-col px-6 pt-12 pb-18 gap-3 min-h-full overflow-y-scroll overscroll-contain"
 		>
 			<!-- The help has no button on the map; it opens over the map, so the
 			     pane makes way for it -->
@@ -44,22 +45,31 @@
 				Help and keyboard shortcuts
 				<Kbd.Root class="ml-auto">h</Kbd.Root>
 			</button>
-			<MapSettings />
-			<UnitSettings />
-			<RendererSettings />
-			<GridSettings />
-			<ArrowsSettings />
-			<ContourSettings />
-			<TileSizeSettings />
-			<InterpolationSettings />
-			<PopupSettings />
-			<WaterClipSetting />
-			<SeamlessBorderSettings />
-			<OpacitySetting />
-			<GpuSettings />
-			<CacheSettings />
-			<EndpointSettings />
-			<StateSettings />
+			<SettingsGroup title="Map">
+				<MapSettings />
+				<WaterClipSetting />
+				<SeamlessBorderSettings />
+			</SettingsGroup>
+			<SettingsGroup title="Weather">
+				<OpacitySetting />
+				<GridSettings />
+				<InterpolationSettings />
+				<ArrowsSettings />
+				<ContourSettings />
+			</SettingsGroup>
+			<SettingsGroup title="Display">
+				<UnitSettings />
+				<PopupSettings />
+			</SettingsGroup>
+			<!-- How the app draws and loads, which few visitors change -->
+			<SettingsGroup title="Advanced" startCollapsed>
+				<RendererSettings />
+				<GpuSettings />
+				<TileSizeSettings />
+				<CacheSettings />
+				<EndpointSettings />
+				<StateSettings />
+			</SettingsGroup>
 		</div>
 	</Sheet.Content>
 </Sheet.Root>
