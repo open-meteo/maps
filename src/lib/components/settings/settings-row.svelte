@@ -23,7 +23,8 @@
 <div class="flex min-h-9 items-center justify-between gap-3">
 	<Label for={target} class="cursor-pointer {disabled ? 'opacity-50' : ''}">{label}</Label>
 	<div class="flex shrink-0 items-center gap-2.5">
-		{#if key}<Kbd.Root>{key}</Kbd.Root>{/if}
+		<!-- A touch screen has no key to press -->
+		{#if key}<Kbd.Root class="pointer-coarse:hidden">{key}</Kbd.Root>{/if}
 		{@render children()}
 	</div>
 </div>
