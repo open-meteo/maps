@@ -250,9 +250,8 @@ export const urlParamsToPreferences = () => {
 	}
 
 	// Contours travel in the chart's `sources` param. Older links carried them
-	// as settings: those still apply, then leave the URL.
-	const contoursRaw = params.get('contours');
-	if (contoursRaw !== null) vectorOptions.contours = contoursRaw === 'true';
+	// as settings: the spacing still applies to the contour settings, and the
+	// params leave the URL. Whether a chart draws contours is not a setting.
 	const breakpointsRaw = params.get('interval_on_breakpoints');
 	if (breakpointsRaw !== null) vectorOptions.breakpoints = breakpointsRaw === 'true';
 	const intervalRaw = params.get('contour_interval') ?? params.get('interval');
@@ -430,12 +429,7 @@ export const getOMUrl = (): string | undefined => {
 	return getOmUrlForSource({
 		variable: get(v),
 		raster: true,
-		arrows: vectorOptions.arrows,
-		contours: vectorOptions.contours,
-		contourInterval:
-			vectorOptions.contours && !vectorOptions.breakpoints
-				? vectorOptions.contourInterval
-				: undefined
+		arrows: vectorOptions.arrows
 	});
 };
 
@@ -457,16 +451,16 @@ export const syncLocationToUrl = async (location: SelectedLocation | undefined):
 
 /**
  * Set the chart's URL params. A defaults-derived plain chart keeps the legacy
- * `variable` param (backward-compatible links), unless it draws contours:
- * those have no param of their own. An unmodified preset uses `chart=<id>`;
- * anything else the explicit `sources` encoding.
+ * `variable` param (backward-compatible links). An unmodified preset uses
+ * `chart=<id>`; anything else, a variable with contours included, the
+ * explicit `sources` encoding.
  */
 const setChartParams = (url: URL, chart: ChartState) => {
 	url.searchParams.delete('chart');
 	url.searchParams.delete('sources');
 	url.searchParams.delete('variable');
 
-	if (isDefaultsPlainChart(chart) && !chart.sources[0].contours) {
+	if (isDefaultsPlainChart(chart)) {
 		const variable = chart.sources[0].variable;
 		if (variable !== completeDefaultValues.variable) {
 			url.searchParams.set('variable', variable);
