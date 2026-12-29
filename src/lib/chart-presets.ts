@@ -224,6 +224,50 @@ export const chartPresets: ChartPreset[] = [
 			{ variable: 'precipitation', raster: true }
 		]
 	},
+	// The wind that carries them, not the one at the ground: rain cells move
+	// roughly with the flow at 700 hPa (a rule of thumb for the layer their
+	// clouds sit in), cloud layers with the flow at their own height. The
+	// levels are those every model with pressure levels stores.
+	{
+		id: 'rain_wind700',
+		label: 'Precipitation + 700 hPa Wind',
+		description: 'Rain with the flow that steers it',
+		group: 'Precipitation',
+		sources: [
+			{ variable: 'precipitation', raster: true },
+			{ variable: 'wind_u_component_700hPa', arrows: true }
+		]
+	},
+	{
+		id: 'cloud_low_wind850',
+		label: 'Low Cloud + 850 hPa Wind',
+		description: 'Low cloud with the flow at its height',
+		group: 'Precipitation',
+		sources: [
+			{ variable: 'cloud_cover_low', raster: true },
+			{ variable: 'wind_u_component_850hPa', arrows: true }
+		]
+	},
+	{
+		id: 'cloud_mid_wind700',
+		label: 'Mid Cloud + 700 hPa Wind',
+		description: 'Mid-level cloud with the flow at its height',
+		group: 'Precipitation',
+		sources: [
+			{ variable: 'cloud_cover_mid', raster: true },
+			{ variable: 'wind_u_component_700hPa', arrows: true }
+		]
+	},
+	{
+		id: 'cloud_high_wind300',
+		label: 'High Cloud + 300 hPa Wind',
+		description: 'High cloud with the flow at its height',
+		group: 'Precipitation',
+		sources: [
+			{ variable: 'cloud_cover_high', raster: true },
+			{ variable: 'wind_u_component_300hPa', arrows: true }
+		]
+	},
 	{
 		id: 'wind_cloud_rain',
 		label: 'Wind + Cloud cover + Precip',
