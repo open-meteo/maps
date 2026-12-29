@@ -37,19 +37,19 @@ describe('urlParamsToPreferences', () => {
 		expect(vectorOptions.grid).toBe(true);
 	});
 
-	it('draws contours on the default chart when an older link has no variable', async () => {
+	it('leaves the contours flag of an older link out: charts carry their own', async () => {
 		const { sources, params } = await open('?contours=true');
-		expect(sources).toEqual([{ variable: 'temperature_2m', raster: true, contours: true }]);
-		expect(params.toString()).toBe('sources=temperature_2m%3Arc');
+		expect(sources).toEqual([{ variable: 'temperature_2m', raster: true }]);
+		expect(params.toString()).toBe('');
 	});
 
-	it('applies the contour spacing of an older link, then carries it in sources', async () => {
+	it('keeps the contour spacing of an older link as the setting', async () => {
 		const { vectorOptions, sources, params } = await open(
 			'?variable=pressure_msl&contours=true&contour_interval=5&interval_on_breakpoints=false'
 		);
 		expect(vectorOptions).toMatchObject({ breakpoints: false, contourInterval: 5 });
-		expect(sources[0].contourInterval).toBe(5);
-		expect(params.toString()).toBe('sources=pressure_msl%3Arc5');
+		expect(sources).toEqual([{ variable: 'pressure_msl', raster: true }]);
+		expect(params.toString()).toBe('variable=pressure_msl');
 	});
 
 	it('still reads the interval under its first name', async () => {
@@ -63,7 +63,7 @@ describe('urlParamsToPreferences', () => {
 		expect(sources).toEqual([
 			{ variable: 'temperature_2m', raster: true, contours: true, contourInterval: 5 }
 		]);
-		expect(vectorOptions).toMatchObject({ contours: false, contourInterval: 2 });
+		expect(vectorOptions).toMatchObject({ contourInterval: 2 });
 		expect(params.get('sources')).toBe('temperature_2m:rc5');
 	});
 
@@ -98,7 +98,7 @@ describe('urlParamsToPreferences', () => {
 	it('leaves the defaults alone', async () => {
 		await open('?contours=true&interval=5');
 		const { defaultVectorOptions } = await import('#lib/stores/vector.js');
-		expect(defaultVectorOptions).toMatchObject({ contours: false, contourInterval: 2 });
+		expect(defaultVectorOptions).toMatchObject({ contourInterval: 2 });
 	});
 });
 
