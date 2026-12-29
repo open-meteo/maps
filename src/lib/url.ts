@@ -29,8 +29,10 @@ import { epsMeta } from '#lib/stores/eps.js';
 import { type SelectedLocation, parseCoordinates, selectedLocation } from '#lib/stores/location.js';
 import { map as m } from '#lib/stores/map.js';
 import {
+	DEFAULT_BASEMAP,
 	DEFAULT_RENDERER,
 	type Preferences,
+	basemap as bM,
 	colorBlend as cB,
 	completeDefaultValues,
 	interpolation as iP,
@@ -173,6 +175,13 @@ export const urlParamsToPreferences = () => {
 		rD.set(rendererRaw);
 	} else if (get(rD) !== DEFAULT_RENDERER) {
 		url.searchParams.set('renderer', get(rD));
+	}
+
+	const basemapRaw = params.get('basemap');
+	if (basemapRaw === 'map' || basemapRaw === 'imagery') {
+		bM.set(basemapRaw);
+	} else if (get(bM) !== DEFAULT_BASEMAP) {
+		url.searchParams.set('basemap', get(bM));
 	}
 
 	const domainParam = params.get('domain');

@@ -148,10 +148,20 @@
 			<Timeline {residency} {disabled} />
 			{@render stepButton('Next Hour', 1)}
 		</div>
-		{#if collapsed}
-			<!-- All that is left of the controls: a handle to bring them back -->
-			{@render foldButton('h-5 w-full border-t border-foreground/10 hover:bg-foreground/5')}
-		{/if}
+		<!-- All that is left of the controls once they are folded away: a handle
+		     to bring them back. It grows while they shrink, at the same pace, so
+		     the card changes height in one movement, which the scale and the
+		     attribution above it follow (scale.svelte, styles.css). -->
+		<div
+			class="grid transition-[grid-template-rows] duration-200 md:hidden {collapsed
+				? 'grid-rows-[1fr]'
+				: 'grid-rows-[0fr]'}"
+			inert={!collapsed}
+		>
+			<div class="min-h-0 overflow-hidden">
+				{@render foldButton('h-5 w-full border-t border-foreground/10 hover:bg-foreground/5')}
+			</div>
+		</div>
 		<!-- Folds away without leaving the page: an animation or a prefetch
 		     keeps running. The row animates between none and its own height. -->
 		<div

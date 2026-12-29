@@ -5,6 +5,7 @@
 	import * as Sheet from '#lib/components/ui/sheet/index.js';
 
 	import ArrowsSettings from './arrows-settings.svelte';
+	import BasemapSettings from './basemap-settings.svelte';
 	import CacheSettings from './cache-settings.svelte';
 	import ContourSettings from './contour-settings.svelte';
 	import EndpointSettings from './endpoint-settings.svelte';
@@ -49,6 +50,7 @@
 				<MapSettings />
 				<WaterClipSetting />
 				<SeamlessBorderSettings />
+				<BasemapSettings />
 			</SettingsGroup>
 			<SettingsGroup title="Weather">
 				<OpacitySetting />

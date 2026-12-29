@@ -23,12 +23,13 @@ import { chartSources } from '#lib/stores/chart.js';
 import { compareDomain, compareLoading, compareMeta, compareTime } from '#lib/stores/compare.js';
 import { map as m } from '#lib/stores/map.js';
 import { gpuCacheMb, omProtocolSettings } from '#lib/stores/om-protocol-settings.js';
-import { preferences } from '#lib/stores/preferences.js';
+import { basemapOpacity, preferences } from '#lib/stores/preferences.js';
 import { time } from '#lib/stores/time.js';
 import { availableVariablesFor } from '#lib/stores/variables.js';
 
 import { variableLabel } from '#lib/components/selection/selection-utils.js';
 
+import { setBasemapOpacity } from '#lib/basemap.js';
 import { BEFORE_LAYER_RASTER, HILLSHADE_LAYER } from '#lib/constants.js';
 import { FrameManager } from '#lib/frame-manager.js';
 import { GpuRasterManager } from '#lib/gpu-raster-manager.js';
@@ -233,9 +234,15 @@ export const createCompareMap = async (container: HTMLElement): Promise<void> =>
 	unmirrorTerraDraw = mirrorTerraDraw(main, map);
 	unmirrorLocation = mirrorLocationMarker(map);
 	// Toggles after the load; the load itself applies the current preferences
-	unfollowPreferences = preferences.subscribe(() => {
+	const unfollowToggles = preferences.subscribe(() => {
 		if (frameManager && compareMap) applyBasemapPreferences(compareMap);
 	});
+	// The basemap's opacity follows its slider in place, as on the main map
+	const unfollowOpacity = basemapOpacity.subscribe((opacity) => setBasemapOpacity(map, opacity));
+	unfollowPreferences = () => {
+		unfollowToggles();
+		unfollowOpacity();
+	};
 	map.on('load', () => {
 		setUpStyle();
 		// On this half the popup reads this map's frame
