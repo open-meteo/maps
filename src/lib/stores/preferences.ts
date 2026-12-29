@@ -101,6 +101,23 @@ export type Renderer = 'auto' | 'gpu' | 'cpu';
 export const DEFAULT_RENDERER: Renderer = 'auto';
 export const renderer: Persisted<Renderer> = persisted<Renderer>('renderer', DEFAULT_RENDERER);
 
+/**
+ * What the weather is drawn over: the vector map, or aerial and satellite
+ * imagery under the lines and labels of that map.
+ */
+export type Basemap = 'map' | 'imagery';
+export const DEFAULT_BASEMAP: Basemap = 'map';
+export const basemap: Persisted<Basemap> = persisted<Basemap>('basemap', DEFAULT_BASEMAP);
+/**
+ * How strong the basemap is drawn, 0 to 100: the imagery over the map beneath
+ * it, or the plain map over the page.
+ */
+export const DEFAULT_BASEMAP_OPACITY = 100;
+export const basemapOpacity = persisted('basemap-opacity', DEFAULT_BASEMAP_OPACITY);
+/** The borders and labels of the map stay on top of the imagery. */
+export const DEFAULT_IMAGERY_LABELS = true;
+export const imageryLabels = persisted('imagery-labels', DEFAULT_IMAGERY_LABELS);
+
 /** Set when a GPU layer failed for good: the rest of the session renders on the CPU. */
 export const gpuFailed = writable(false);
 
@@ -211,6 +228,9 @@ export const resetStates = async () => {
 	tileSize.set(DEFAULT_TILE_SIZE);
 	tileSizeSet.set(false);
 	renderer.set(DEFAULT_RENDERER);
+	basemap.set(DEFAULT_BASEMAP);
+	basemapOpacity.set(DEFAULT_BASEMAP_OPACITY);
+	imageryLabels.set(DEFAULT_IMAGERY_LABELS);
 	gpuRenderOptions.set(defaultGpuRenderOptions);
 
 	interpolation.set(DEFAULT_INTERPOLATION);
