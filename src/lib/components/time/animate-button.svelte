@@ -6,7 +6,7 @@
 	import { animationToggle } from '#lib/stores/keyboard.js';
 	import { loading } from '#lib/stores/preferences.js';
 	import { animating, metaJson, modelRun, time } from '#lib/stores/time.js';
-	import { domain as domainStore, variable as variableStore } from '#lib/stores/variables.js';
+	import { domain as domainStore } from '#lib/stores/variables.js';
 
 	import * as Select from '#lib/components/ui/select/index.js';
 
@@ -14,6 +14,8 @@
 	import {
 		type PreparedTimestep,
 		changeOMfileURL,
+		chartStepVariables,
+		getTimestepExtrasCached,
 		getTimestepResidency,
 		prepareTimestep,
 		setRasterFadeMs
@@ -75,7 +77,10 @@
 			{ length: BUFFER_AHEAD },
 			(_, i) => steps[(start + i) % steps.length]
 		);
-		return getTimestepResidency(upcoming).every((state) => state !== 'none');
+		return (
+			getTimestepResidency(upcoming).every((state) => state !== 'none') &&
+			getTimestepExtrasCached(upcoming).every(Boolean)
+		);
 	};
 
 	const startBuffering = (windowEnd: number) => {
@@ -90,7 +95,7 @@
 			metaJson: meta,
 			modelRun: run,
 			domain: $domainStore,
-			variable: $variableStore,
+			variables: chartStepVariables(),
 			signal: prefetchAbort.signal
 		})
 			.catch(() => {})

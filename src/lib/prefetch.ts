@@ -24,7 +24,8 @@ export interface PrefetchOptions {
 	metaJson: DomainMetaDataJson;
 	modelRun: Date;
 	domain: string;
-	variable: string;
+	/** Every variable a time step reads (see chartStepVariables). */
+	variables: string[];
 	signal?: AbortSignal;
 }
 
@@ -115,7 +116,7 @@ export const prefetchData = async (
 	options: PrefetchOptions,
 	onProgress?: (progress: PrefetchProgress) => void
 ): Promise<PrefetchResult> => {
-	const { startDate, endDate, metaJson, modelRun, domain, variable, signal } = options;
+	const { startDate, endDate, metaJson, modelRun, domain, variables, signal } = options;
 
 	// Get the time steps to prefetch
 	const timeSteps = getTimeStepsInRange(metaJson, startDate, endDate);
@@ -161,18 +162,16 @@ export const prefetchData = async (
 			for (const concrete of domainsFor(timeStep)) {
 				if (signal?.aborted) return false;
 				const url = `${BASE_URI}/${concrete.value}/${runPath}/${validPath}.om`;
-				try {
-					await omFileReader.prefetchVariable(
-						url,
-						variable,
-						getRanges(concrete.grid, currentBounds),
-						signal
-					);
-					rememberRead(url, variable, currentBounds);
-				} catch {
-					// Best-effort cache warming: keep going with the other files
-					succeeded = false;
-				}
+				const ranges = getRanges(concrete.grid, currentBounds);
+				// Best-effort cache warming: one variable failing leaves the others
+				// and the other files to go on
+				const reads = await Promise.allSettled(
+					variables.map(async (variable) => {
+						await omFileReader.prefetchVariable(url, variable, ranges, signal);
+						rememberRead(url, variable, currentBounds);
+					})
+				);
+				if (reads.some((read) => read.status === 'rejected')) succeeded = false;
 			}
 			return succeeded;
 		};

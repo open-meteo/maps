@@ -34,7 +34,7 @@ import { metaJson, modelRun, time } from '#lib/stores/time.js';
 import { selectedDomain, variable as variableStore } from '#lib/stores/variables.js';
 import { type VectorOptions, vectorOptions as vO } from '#lib/stores/vector.js';
 
-import { advectionWinds } from '#lib/advection.js';
+import { advectionWinds, stepVariables } from '#lib/advection.js';
 import { windIconSizePx, windIconSpacing } from '#lib/arrow-sizing.js';
 import { cachedCoverage } from '#lib/cache-registry.js';
 import { sourceKey } from '#lib/chart-encoding.js';
@@ -697,6 +697,38 @@ export const getTimestepResidency = (times: Date[]): TimestepResidency[] => {
 		const coverages = files.map((file) => cachedCoverage(file, variableValue, view));
 		if (coverages.every((coverage) => coverage === 'full')) return 'ram';
 		return coverages.some((coverage) => coverage !== 'none') ? 'partial' : 'none';
+	});
+};
+
+/** The variables one time step of the active chart reads on the selected domain, the primary first. */
+export const chartStepVariables = (): string[] => {
+	const gpuRender = get(gpuRenderOptions);
+	return stepVariables(
+		get(variableStore),
+		get(chartSources),
+		get(metaJson)?.variables,
+		get(activeRenderer) !== 'cpu' && gpuRender.temporalBlend && gpuRender.advectedBlend
+	);
+};
+
+/**
+ * Per timestep, whether the cache has what the chart reads besides its
+ * primary variable for the view on the map: its other sources and the winds
+ * of the drift. The animation holds its playhead for these as well.
+ */
+export const getTimestepExtrasCached = (times: Date[]): boolean[] => {
+	const run = get(modelRun);
+	const domainValue = get(selectedDomain)?.value;
+	const view = currentBounds;
+	const extras = chartStepVariables().slice(1);
+	if (!run || !domainValue || !view || extras.length === 0) return times.map(() => true);
+	const filesOf = seamlessFilesOf(run);
+	const runPath = fmtModelRun(run);
+	return times.map((time) => {
+		const url = `${BASE_URI}/${domainValue}/${runPath}/${fmtSelectedTime(time)}.om`;
+		return (filesOf?.(url, time) ?? [url]).every((file) =>
+			extras.every((variable) => cachedCoverage(file, variable, view) !== 'none')
+		);
 	});
 };
 

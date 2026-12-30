@@ -45,3 +45,31 @@ export const advectionWinds = (
 	);
 	return winds.length > 0 ? winds : undefined;
 };
+
+/**
+ * The variables one time step of a chart reads on its own domain, `primary`
+ * first: every source's own and, with `drift`, the wind that carries it. A
+ * prefetch has to warm all of them: the layer loads a wind beside its field
+ * and never waits for it, so one that is not cached yet arrives after its
+ * step and leaves that blend in place. A source of another domain (an
+ * ensemble sibling) lives in other files and is left out.
+ */
+export const stepVariables = (
+	primary: string,
+	sources: readonly { variable: string; domain?: string; raster?: boolean; contours?: boolean }[],
+	stored: readonly string[] | undefined,
+	drift: boolean
+): string[] => {
+	const variables = [primary];
+	for (const source of sources) {
+		if (source.domain) continue;
+		variables.push(source.variable);
+		// The colours and the contour lines of a field drift, its arrows do not
+		const wind =
+			drift && (source.raster || source.contours)
+				? advectionWinds(source.variable, stored)?.[0]
+				: undefined;
+		if (wind) variables.push(wind);
+	}
+	return [...new Set(variables)];
+};
