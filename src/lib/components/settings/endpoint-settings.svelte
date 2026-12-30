@@ -2,18 +2,14 @@
 	import { slide } from 'svelte/transition';
 
 	import {
-		DAILY_REQUEST_LIMIT,
 		type EndpointMode,
-		HOURLY_REQUEST_LIMIT,
-		MINUTELY_REQUEST_LIMIT,
-		apiRequestCounter,
+		apiQuota,
 		endpointChoice,
+		liveQuota,
+		quotaWindowLabel,
 		rateLimitOptions,
 		s3Fallback,
-		setEndpointMode,
-		utcDay,
-		utcHour,
-		utcMinute
+		setEndpointMode
 	} from '#lib/stores/request-counter.js';
 
 	import { Input } from '#lib/components/ui/input/index.js';
@@ -33,6 +29,9 @@
 		{ value: 's3' as EndpointMode, label: new URL(S3_BASE_URI).host },
 		{ value: 'custom' as EndpointMode, label: 'Custom' }
 	].filter((option, i) => i === 0 || option.label !== new URL(BASE_URI).host);
+
+	// The quota as the data API last reported it; every response renews it
+	const quota = $derived(liveQuota($apiQuota, Date.now()));
 </script>
 
 <SettingsSection title="Data endpoint">
@@ -85,20 +84,15 @@
 			<Label for="rate-limit-notifications" class="cursor-pointer">Rate limit notifications</Label>
 		</div>
 		<div class="text-xs text-foreground/70 flex flex-col gap-0.5">
-			<div>
-				API requests: {($apiRequestCounter.minute === utcMinute()
-					? $apiRequestCounter.minuteCount
-					: 0
-				).toLocaleString()} / {MINUTELY_REQUEST_LIMIT.toLocaleString()} minute · {($apiRequestCounter.hour ===
-				utcHour()
-					? $apiRequestCounter.hourCount
-					: 0
-				).toLocaleString()} / {HOURLY_REQUEST_LIMIT.toLocaleString()} hour · {($apiRequestCounter.day ===
-				utcDay()
-					? $apiRequestCounter.count
-					: 0
-				).toLocaleString()} / {DAILY_REQUEST_LIMIT.toLocaleString()} today
-			</div>
+			{#if quota}
+				<div>
+					{`API calls ${quotaWindowLabel(quota.windowSeconds)}`.trim()}: {Math.ceil(
+						quota.limit - quota.remaining
+					).toLocaleString()} / {quota.limit.toLocaleString()}, resets at {new Date(
+						quota.resetAt
+					).toLocaleTimeString()}
+				</div>
+			{/if}
 			{#if $s3Fallback.activeUntil > Date.now()}
 				<div>
 					Auto-switched to the S3 endpoint until {new Date(

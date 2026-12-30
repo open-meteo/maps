@@ -53,20 +53,20 @@
 
 	const toggle = (index: number, source: ChartSource, key: 'raster' | 'contours' | 'arrows') => {
 		updateSource(index, { [key]: !source[key] });
-		if (key !== 'raster') syncVectorSetting(key);
+		if (key === 'arrows') syncArrowsSetting();
 	};
 
 	/**
-	 * Keep the settings sheet's switches saying what the chart shows: they are
-	 * the same settings, and they are what every variable picked from the list
-	 * inherits. Only arrows have a URL param of their own; contours travel in
-	 * the chart's `sources`.
+	 * Keep the arrows setting saying what the chart shows: it is what every
+	 * variable with directions picked from the list inherits, and it has a URL
+	 * param of its own. Contours are the chart's alone and travel in its
+	 * `sources`.
 	 */
-	const syncVectorSetting = (key: 'contours' | 'arrows') => {
-		const on = get(activeChart).sources.some((source) => source[key]);
-		if ($vectorOptions[key] === on) return;
-		$vectorOptions[key] = on;
-		if (key === 'arrows') updateUrl(key, String(on));
+	const syncArrowsSetting = () => {
+		const on = get(activeChart).sources.some((source) => source.arrows);
+		if ($vectorOptions.arrows === on) return;
+		$vectorOptions.arrows = on;
+		updateUrl('arrows', String(on));
 	};
 
 	/**

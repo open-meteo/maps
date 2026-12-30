@@ -33,14 +33,14 @@ export const pickPrimarySource = (chart: ChartState): ChartSource =>
 /** Variable of the primary source. */
 export const pickPrimaryVariable = (chart: ChartState): string => pickPrimarySource(chart).variable;
 
-/** A single-source chart for `v`, applying the persisted vector defaults. */
+/**
+ * A single-source chart for `v`, applying the persisted vector defaults.
+ * Contours are not among them: a chart draws them where its editor or its
+ * preset says so, and a variable picked from the list starts without.
+ */
 export const plainChartFor = (v: string): ChartState => {
 	const vo = get(vectorOptions);
 	const source: ChartSource = { variable: v, raster: true };
-	if (vo.contours) {
-		source.contours = true;
-		if (!vo.breakpoints) source.contourInterval = vo.contourInterval;
-	}
 	// Arrows follow the settings toggle, wherever the variable can provide
 	// directions (ignoring vo.arrows here would make the toggle a no-op)
 	if (vo.arrows && variableHasDirections(v)) source.arrows = true;

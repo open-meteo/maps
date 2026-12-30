@@ -18,7 +18,6 @@ export const DEFAULT_VECTOR_OPTIONS = {
 	// as small for most of that range; 1.2 sits nearer the size it usually has.
 	arrowIconScale: 1.2,
 	arrowPacking: 0.85,
-	contours: false,
 	breakpoints: true,
 	contourInterval: 2,
 	// Animated flow (particle) style: density and width are ×-factors on a

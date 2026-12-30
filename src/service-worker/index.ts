@@ -12,15 +12,46 @@ const CACHE = `${CACHE_PREFIX}${version}`;
 // demand, and Cloudflare's `_headers`, which is never served and would fail the
 // whole precache. Manifest paths are relative to the base path, which is the
 // worker's scope; the typed `resolve` from `$app/paths` only accepts routes.
-const ASSETS = [...immutable, ...prerendered].map(
-	({ path }) => new URL(path, self.registration.scope).pathname
-);
+const pathOf = ({ path }: { path: string }): string =>
+	new URL(path, self.registration.scope).pathname;
+const SCRIPTS_AND_STYLES = immutable.map(pathOf);
+const ASSETS = [...SCRIPTS_AND_STYLES, ...prerendered.map(pathOf)];
+
+/**
+ * Fetch every asset into the cache, or none. Not `cache.addAll`: the server
+ * answers a path it does not have with the page itself and 200 (the
+ * single-page fallback), so while a deploy is still rolling out a script that
+ * is not there yet would be stored as HTML under its own name. Nothing
+ * replaces it afterwards, the names being content-hashed, and a worker script
+ * that is really the page cannot start: the map stays without its workers for
+ * as long as the build is cached. An install that meets such an answer is
+ * given up; the browser tries again on a later visit, and the previous worker
+ * serves until then.
+ */
+const precache = async (): Promise<void> => {
+	const cache = await caches.open(CACHE);
+	try {
+		await Promise.all(
+			ASSETS.map(async (path) => {
+				const response = await fetch(path);
+				const html = response.headers.get('content-type')?.includes('text/html') ?? false;
+				if (!response.ok || (html && SCRIPTS_AND_STYLES.includes(path))) {
+					throw new Error(`${path} is not on the server yet`);
+				}
+				await cache.put(path, response);
+			})
+		);
+	} catch (error) {
+		await caches.delete(CACHE);
+		throw error;
+	}
+};
 
 // No skipWaiting: a new worker only takes over once every tab of the previous
 // build is closed, so an open tab keeps the precached chunks it may still
 // lazy-load after a deploy has removed them from the server.
 self.addEventListener('install', (event) => {
-	event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(ASSETS)));
+	event.waitUntil(precache());
 });
 
 self.addEventListener('activate', (event) => {

@@ -22,12 +22,7 @@ export const chartPresets: ChartPreset[] = [
 		description: 'Upper-level flow over surface pressure',
 		group: 'Synoptic',
 		sources: [
-			{
-				variable: 'geopotential_height_500hPa',
-				raster: true,
-				contours: true,
-				contourInterval: 12.5
-			},
+			{ variable: 'geopotential_height_500hPa', raster: true },
 			{ variable: 'pressure_msl', contours: true, contourInterval: 2 }
 		]
 	},

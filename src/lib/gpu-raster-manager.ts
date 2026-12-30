@@ -81,6 +81,8 @@ interface Slot {
 	/** URL last asked for; differs from `url` only while a load is in flight. */
 	requestedUrl: string;
 	opacity: number;
+	/** The layer fills the map with its raster; without, it only draws lines or particles over it. */
+	raster: boolean;
 	beforeLayer: string;
 	arrowsKey: string;
 	particlesKey: string;
@@ -198,6 +200,7 @@ export class GpuRasterManager {
 					url: '',
 					requestedUrl: '',
 					opacity: spec.opacity,
+					raster: spec.raster,
 					beforeLayer: spec.beforeLayer,
 					arrowsKey: '',
 					particlesKey: '',
@@ -465,7 +468,13 @@ export class GpuRasterManager {
 			for (const slot of transition.entering) slot.layer.setOpacity(slot.opacity * e);
 			for (const slot of transition.retiring) {
 				const p = slot.opacity;
-				slot.layer.setOpacity(t >= 1 ? 0 : (p * (1 - e)) / Math.max(0.001, 1 - p * e));
+				// A raster is covered by the one fading in over it, so it holds
+				// its ground until then: together the two stay as opaque as one.
+				// Lines and particles are covered by nothing; held like that, the
+				// old ones would stand beside the new ones to the last frame and
+				// then vanish, so they fade as the new ones come.
+				const held = (p * (1 - e)) / Math.max(0.001, 1 - p * e);
+				slot.layer.setOpacity(t >= 1 ? 0 : slot.raster ? held : p * (1 - e));
 			}
 			if (t < 1) {
 				this.dissolve = { raf: requestAnimationFrame(step), transition };

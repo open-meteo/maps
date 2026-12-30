@@ -19,7 +19,6 @@ export interface VectorOptions {
 	arrowStyle: WindStyle;
 	arrowIconScale: number;
 	arrowPacking: number;
-	contours: boolean;
 	breakpoints: boolean;
 	contourInterval: number;
 	/** Animated flow style: particle count as a x-factor on the viewport-scaled baseline. */
