@@ -134,17 +134,22 @@
 		// The pace follows how far the step lies from the one on screen (see
 		// animationPace). Where the blend lasts the whole beat each step morphs
 		// right into the next, one continuous movement.
-		const stepTo = (step: Date) => {
+		const stepTo = (step: Date): number => {
 			const pace = animationPace(Math.abs(step.getTime() - $time.getTime()));
-			setRasterFadeMs(pace.blendMs);
 			beatMs = pace.beatMs;
 			$time = step;
 			updateUrl('time', formatISOWithoutTimezone(step));
+			return pace.blendMs;
 		};
 
 		if (upcoming) {
-			stepTo(upcoming.step);
+			const blendMs = stepTo(upcoming.step);
 			upcoming.frame.show();
+			// Only once the step is shown: the layers measure a blend by the
+			// duration set at the moment they look, so a longer one set before
+			// would reopen the blend that has just ended, and the step would
+			// start from a mix of the two frames before it
+			setRasterFadeMs(blendMs);
 			// The regular path as well: it follows up on what a frame loaded ahead
 			// leaves for later, and loads the frame afresh where another change to
 			// the chart replaced it in the meantime
@@ -156,7 +161,7 @@
 			upcoming = { step: next, frame };
 		} else {
 			upcoming = undefined;
-			stepTo(next);
+			setRasterFadeMs(stepTo(next));
 			changeOMfileURL();
 		}
 		timer = setTimeout(tick, beatMs);
