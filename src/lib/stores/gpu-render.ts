@@ -10,6 +10,13 @@ export const defaultGpuRenderOptions = {
 	 */
 	temporalBlend: true,
 	/**
+	 * Carry rain and cloud along the wind at their height through that blend,
+	 * instead of fading them in place (see advection.ts). Off unless asked
+	 * for: every time step then also loads a wind, which is several times the
+	 * data of the field it carries.
+	 */
+	advectedBlend: false,
+	/**
 	 * Most frames per second of that blend, 0 for every frame of the display.
 	 * Each of them redraws the whole map, basemap included, which is most of
 	 * what an animation costs a weak GPU: a phone starts at a rate it can hold

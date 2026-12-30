@@ -3,10 +3,11 @@
 
 	import { metaJson } from '#lib/stores/time.js';
 	import { modelRun, time } from '#lib/stores/time.js';
-	import { domain as domainStore, variable as variableStore } from '#lib/stores/variables.js';
+	import { domain as domainStore } from '#lib/stores/variables.js';
 
 	import * as Select from '#lib/components/ui/select/index.js';
 
+	import { chartStepVariables } from '#lib/layers.js';
 	import {
 		type PrefetchMode,
 		getDateRangeForMode,
@@ -74,7 +75,7 @@
 				metaJson: $metaJson,
 				modelRun: $modelRun,
 				domain: $domainStore,
-				variable: $variableStore,
+				variables: chartStepVariables(),
 				signal: abortController.signal
 			},
 			(progress) => {

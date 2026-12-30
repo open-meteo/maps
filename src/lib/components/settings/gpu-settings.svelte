@@ -5,6 +5,8 @@
 	import * as Select from '#lib/components/ui/select/index.js';
 	import { Switch } from '#lib/components/ui/switch/index.js';
 
+	import { changeOMfileURL } from '#lib/layers.js';
+
 	import SettingsRow from './settings-row.svelte';
 
 	// 0 stands for every frame the display shows
@@ -23,6 +25,20 @@
 			id="temporal-blend"
 			class="cursor-pointer"
 			bind:checked={$gpuRenderOptions.temporalBlend}
+		/>
+	</SettingsRow>
+	<!-- Part of that blend: without it there is nothing to carry -->
+	<SettingsRow
+		label="Rain and cloud drift with the wind"
+		for="advected-blend"
+		disabled={!$gpuRenderOptions.temporalBlend}
+	>
+		<Switch
+			id="advected-blend"
+			class="cursor-pointer"
+			disabled={!$gpuRenderOptions.temporalBlend}
+			bind:checked={$gpuRenderOptions.advectedBlend}
+			onCheckedChange={() => changeOMfileURL()}
 		/>
 	</SettingsRow>
 	<!-- A lower rate spares a slow GPU or a battery: every frame of a blend redraws the whole map -->

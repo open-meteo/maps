@@ -30,10 +30,11 @@ import { gpuRenderOptions } from '#lib/stores/gpu-render.js';
 import { map as m } from '#lib/stores/map.js';
 import { activeRenderer, gpuFailed } from '#lib/stores/preferences.js';
 import { loading, opacity, preferences as p } from '#lib/stores/preferences.js';
-import { modelRun, time } from '#lib/stores/time.js';
+import { metaJson, modelRun, time } from '#lib/stores/time.js';
 import { selectedDomain, variable as variableStore } from '#lib/stores/variables.js';
 import { type VectorOptions, vectorOptions as vO } from '#lib/stores/vector.js';
 
+import { advectionWinds, stepVariables } from '#lib/advection.js';
 import { windIconSizePx, windIconSpacing } from '#lib/arrow-sizing.js';
 import { cachedCoverage } from '#lib/cache-registry.js';
 import { sourceKey } from '#lib/chart-encoding.js';
@@ -101,10 +102,13 @@ export interface RenderState {
  */
 export const buildRenderState = (
 	sources: ChartSource[] = get(chartSources),
-	urlFor: (source: ChartSource) => string | undefined = getOmUrlForSource
+	urlFor: (source: ChartSource) => string | undefined = getOmUrlForSource,
+	/** Variables the domain of these sources stores: which winds it has to carry a field along. */
+	stored: readonly string[] | undefined = get(metaJson)?.variables
 ): RenderState | undefined => {
 	const preferences = get(p);
 	const vectorOptions = get(vO);
+	const gpuRender = get(gpuRenderOptions);
 	const dark = mode.current === 'dark';
 	const rasterBefore = preferences.hillshade ? HILLSHADE_LAYER : BEFORE_LAYER_RASTER;
 	const vectorBefore = preferences.clipWater ? BEFORE_LAYER_VECTOR_WATER_CLIP : BEFORE_LAYER_VECTOR;
@@ -142,6 +146,13 @@ export const buildRenderState = (
 			(vectorOptions.arrowStyle === 'arrow' ||
 				(vectorOptions.arrowStyle === 'particles' && !particlesSupported));
 		const cpuArrows = !!source.arrows && !gpuArrows && !gpuParticles;
+		// Rain and cloud drift with the wind at their height while one time
+		// step blends into the next. A source of another domain (an ensemble
+		// sibling) is left out: what that one stores is not known here.
+		const advectWinds =
+			gpuRender.temporalBlend && gpuRender.advectedBlend && !source.domain
+				? advectionWinds(source.variable, stored)
+				: undefined;
 
 		if (source.raster && cpu) {
 			vectors.push(
@@ -158,7 +169,8 @@ export const buildRenderState = (
 				url,
 				opacity: getRasterOpacity() * (source.opacity ?? 1),
 				beforeLayer: rasterBefore,
-				raster: true
+				raster: true,
+				advectWinds
 			});
 		}
 		if (gpuArrows) {
@@ -192,7 +204,9 @@ export const buildRenderState = (
 				opacity: source.opacity ?? 1,
 				beforeLayer: source.inlineVectors ? rasterBefore : vectorBefore,
 				raster: false,
-				contours: gpuContourStyle(source.lineWidth, dark)
+				contours: gpuContourStyle(source.lineWidth, dark),
+				// The lines of a field drift with its colours
+				advectWinds
 			});
 		}
 		if (source.contours || cpuArrows || vectorOptions.grid) {
@@ -693,6 +707,38 @@ export const getTimestepResidency = (times: Date[]): TimestepResidency[] => {
 		const coverages = files.map((file) => cachedCoverage(file, variableValue, view));
 		if (coverages.every((coverage) => coverage === 'full')) return 'ram';
 		return coverages.some((coverage) => coverage !== 'none') ? 'partial' : 'none';
+	});
+};
+
+/** The variables one time step of the active chart reads on the selected domain, the primary first. */
+export const chartStepVariables = (): string[] => {
+	const gpuRender = get(gpuRenderOptions);
+	return stepVariables(
+		get(variableStore),
+		get(chartSources),
+		get(metaJson)?.variables,
+		get(activeRenderer) !== 'cpu' && gpuRender.temporalBlend && gpuRender.advectedBlend
+	);
+};
+
+/**
+ * Per timestep, whether the cache has what the chart reads besides its
+ * primary variable for the view on the map: its other sources and the winds
+ * of the drift. The animation holds its playhead for these as well.
+ */
+export const getTimestepExtrasCached = (times: Date[]): boolean[] => {
+	const run = get(modelRun);
+	const domainValue = get(selectedDomain)?.value;
+	const view = currentBounds;
+	const extras = chartStepVariables().slice(1);
+	if (!run || !domainValue || !view || extras.length === 0) return times.map(() => true);
+	const filesOf = seamlessFilesOf(run);
+	const runPath = fmtModelRun(run);
+	return times.map((time) => {
+		const url = `${BASE_URI}/${domainValue}/${runPath}/${fmtSelectedTime(time)}.om`;
+		return (filesOf?.(url, time) ?? [url]).every((file) =>
+			extras.every((variable) => cachedCoverage(file, variable, view) !== 'none')
+		);
 	});
 };
 
