@@ -8,9 +8,11 @@ export const defaultGpuRenderOptions = {
 	temporalBlend: true,
 	/**
 	 * Carry rain and cloud along the wind at their height through that blend,
-	 * instead of fading them in place (see advection.ts).
+	 * instead of fading them in place (see advection.ts). Off unless asked
+	 * for: every time step then also loads a wind, which is several times the
+	 * data of the field it carries.
 	 */
-	advectedBlend: true
+	advectedBlend: false
 };
 
 /** GPU rendering options from the settings pane. */
