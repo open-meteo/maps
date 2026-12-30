@@ -51,6 +51,7 @@
 	} from '#lib/map-controls.js';
 	import { loadDomainMetaData } from '#lib/metadata.js';
 	import { addPopup } from '#lib/popup.js';
+	import { dropBrokenPrecache } from '#lib/precache.js';
 	import {
 		notifyNewerModelRun,
 		restoreLastView,
@@ -91,6 +92,8 @@
 	});
 
 	onMount(async () => {
+		// Before anything starts a worker, whose script a broken precache would serve
+		await dropBrokenPrecache();
 		await restoreLastView();
 		$url = new URL(document.location.href);
 		urlParamsToPreferences();
