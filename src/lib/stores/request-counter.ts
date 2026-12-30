@@ -1,4 +1,4 @@
-import { get } from 'svelte/store';
+import { get, writable } from 'svelte/store';
 
 import { persisted } from 'svelte-persisted-store';
 import { toast } from 'svelte-sonner';
@@ -7,48 +7,65 @@ import { browser } from '$app/env';
 
 import { BASE_URI, DATA_SPATIAL_BASE_URI, S3_BASE_URI } from '#lib/helpers.js';
 
-/** Daily request allowance of the data API (server default, resets midnight UTC). */
-export const DAILY_REQUEST_LIMIT = 10_000;
+/**
+ * Quota of the data API as a response reported it. The API counts weighted
+ * calls per minute, hour and day, for everything that shares this public IP
+ * address, and reports the window with the fewest calls left: only the server
+ * knows these numbers, a count kept here would miss other tabs and devices.
+ */
+export interface ApiQuota {
+	/** Calls allowed in the reported window. */
+	limit: number;
+	/** Calls left in it, after the request that reported them. */
+	remaining: number;
+	/** Length of the window in seconds: 60, 3600 or 86400. */
+	windowSeconds?: number;
+	/** When the window resets (epoch ms). */
+	resetAt: number;
+}
 
-/** Hourly request allowance of the data API (resets at the top of each UTC hour). */
-export const HOURLY_REQUEST_LIMIT = 5_000;
+/** The quota the last response from the data API reported, if any did. */
+export const apiQuota = writable<ApiQuota | undefined>(undefined);
 
-/** Minutely request allowance of the data API (resets every minute). */
-export const MINUTELY_REQUEST_LIMIT = 600;
+/** `quota` while its window lasts: after the reset its numbers say nothing any more. */
+export const liveQuota = (quota: ApiQuota | undefined, now: number): ApiQuota | undefined =>
+	quota && quota.resetAt > now ? quota : undefined;
 
-/** 429 responses in this session before switching to the S3 endpoint automatically. */
-const AUTO_SWITCH_429_COUNT = 5;
+/** The quota in the `X-RateLimit-*` headers of a response, or undefined without them. */
+export const quotaOf = (headers: Headers): ApiQuota | undefined => {
+	const limit = Number(headers.get('x-ratelimit-limit') ?? NaN);
+	const remaining = Number(headers.get('x-ratelimit-remaining') ?? NaN);
+	const reset = Number(headers.get('x-ratelimit-reset') ?? NaN);
+	if (!isFinite(limit) || !isFinite(remaining) || !isFinite(reset)) return undefined;
+	const windowSeconds = Number(headers.get('x-ratelimit-window') ?? NaN);
+	return {
+		limit,
+		remaining,
+		windowSeconds: isFinite(windowSeconds) ? windowSeconds : undefined,
+		resetAt: reset * 1000
+	};
+};
 
-const MINUTE_MS = 60_000;
-const HOUR_MS = 3_600_000;
-const DAY_MS = 86_400_000;
+/** "this minute", "this hour" or "today" for the window a quota is counted over, empty for any other. */
+export const quotaWindowLabel = (windowSeconds: number | undefined): string =>
+	windowSeconds === 60
+		? 'this minute'
+		: windowSeconds === 3600
+			? 'this hour'
+			: windowSeconds === 86400
+				? 'today'
+				: '';
 
-/** The server clears rate-limit counters within the first minute of each window. */
-const RESET_BUFFER_MS = 90_000;
+/** A window can reset slightly after the time the server names, and retries should not arrive together. */
+const afterReset = (resetAt: number): number => Math.round(resetAt + 2000 + Math.random() * 3000);
 
-/** UTC day the daily API limit resets on, e.g. '2026-09-02'. */
-export const utcDay = (): string => new Date().toISOString().slice(0, 10);
-
-/** UTC hour the hourly API limit resets on, e.g. '2026-09-02T13'. */
-export const utcHour = (): string => new Date().toISOString().slice(0, 13);
-
-/** UTC minute the minutely API limit resets on, e.g. '2026-09-02T13:05'. */
-export const utcMinute = (): string => new Date().toISOString().slice(0, 16);
-
-/** Requests issued against the data API, per rate-limit window (UTC). */
-export const apiRequestCounter = persisted('api-request-counter', {
-	day: utcDay(),
-	count: 0,
-	hour: utcHour(),
-	hourCount: 0,
-	minute: utcMinute(),
-	minuteCount: 0
-});
+/** How long a rejection without any quota information keeps requests away: the shortest window. */
+const UNKNOWN_LIMIT_MS = 60_000;
 
 /**
  * Automatic fallback: while `activeUntil` (epoch ms) is in the future, data
  * requests are rewritten to the uncached S3 origin (no rate limit, slower)
- * and revert when the tripped rate-limit window resets.
+ * and revert when the exhausted quota window resets.
  */
 export const s3Fallback = persisted('api-s3-fallback', { activeUntil: 0 });
 
@@ -56,7 +73,7 @@ const s3FallbackActive = (): boolean => get(s3Fallback).activeUntil > Date.now()
 
 /** Rate-limit handling toggles from the settings panel. */
 export const rateLimitOptions = persisted('api-rate-limit-options', {
-	/** Switch to the S3 endpoint automatically after repeated 429s. */
+	/** Switch to the S3 endpoint automatically when the quota is used up. */
 	autoSwitch: true,
 	/** Toasts about reached limits and endpoint switches. */
 	notifications: true
@@ -101,11 +118,9 @@ export const setEndpointMode = (mode: EndpointMode): void => {
 	endpointChoice.update((choice) => ({ ...choice, mode }));
 };
 
-/** Epoch ms just after the current minutely/hourly/daily rate-limit window resets. */
-const nextReset = (periodMs: number): number =>
-	(Math.floor(Date.now() / periodMs) + 1) * periodMs + RESET_BUFFER_MS;
-
 let switchBackTimer: ReturnType<typeof setTimeout> | undefined;
+/** Whether the switch back is announced: a switch made in silence ends in silence. */
+let announceSwitchBack = true;
 
 const scheduleSwitchBack = (): void => {
 	const remaining = get(s3Fallback).activeUntil - Date.now();
@@ -113,97 +128,90 @@ const scheduleSwitchBack = (): void => {
 	clearTimeout(switchBackTimer);
 	switchBackTimer = setTimeout(() => {
 		s3Fallback.set({ activeUntil: 0 });
-		notify(() => toast.info('API rate limit reset, switched back to the fast endpoint'));
+		if (announceSwitchBack) {
+			notify(() => toast.info('API rate limit reset, switched back to the fast endpoint'));
+		}
+		announceSwitchBack = true;
 	}, remaining);
 };
 
-const activateS3Fallback = (until: number): void => {
-	status429Count = 0;
+const activateS3Fallback = (until: number, announce = true): void => {
+	announceSwitchBack = announce;
 	s3Fallback.set({ activeUntil: until });
 	scheduleSwitchBack();
 };
 
-let limitToastDay = '';
+const timeOf = (epochMs: number): string =>
+	new Date(epochMs).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
-/** The local counter hit the daily limit: offer the switch, but let the user decide. */
-const onLimitReached = (): void => {
-	if (limitToastDay === utcDay() || s3FallbackActive()) return;
-	if (!get(rateLimitOptions).notifications) return;
-	limitToastDay = utcDay();
-	// Neutral toast(): the richColors warning variant clashes with the app style.
-	toast('Daily API request limit reached', {
-		description: 'New requests are likely to be rejected until midnight UTC.',
-		duration: Number.POSITIVE_INFINITY,
-		action: {
-			label: 'Use slower endpoint',
-			onClick: () => {
-				activateS3Fallback(nextReset(DAY_MS));
-				toast.info('Switched to the slower S3 endpoint until midnight UTC');
-			}
-		}
-	});
-};
+/** Until when the switch has been offered, so one exhausted window asks once. */
+let offeredUntil = 0;
 
-let status429Count = 0;
-
-/** Actual 429 responses are a hard signal: switch automatically after a few. */
-const on429 = async (res: Response): Promise<void> => {
+/**
+ * No calls are left until `resetAt`: requests to the data API are rejected
+ * until then. With the automatic switch they go to S3 meanwhile; without it
+ * the switch is offered. The minute window runs out during any larger
+ * prefetch and is back within the minute, so only the longer ones are
+ * announced.
+ */
+const onQuotaExhausted = (resetAt: number, windowSeconds: number | undefined): void => {
 	if (s3FallbackActive()) return;
-	status429Count += 1;
-	if (status429Count !== AUTO_SWITCH_429_COUNT) return;
-	// The 429 body names the minutely/hourly/daily window that tripped
-	// (RateLimitError in open-meteo), and thus when it resets.
-	let period = HOUR_MS;
-	let label = 'hourly';
-	try {
-		const reason: string = (await res.clone().json())?.reason ?? '';
-
-		if (/daily/i.test(reason)) [period, label] = [DAY_MS, 'daily'];
-		else if (/minutely/i.test(reason)) [period, label] = [MINUTE_MS, 'minutely'];
-	} catch {
-		// Keep the hourly middle ground if the body is not readable.
-	}
+	const until = afterReset(resetAt);
+	const brief = windowSeconds === 60;
 	if (get(rateLimitOptions).autoSwitch) {
-		activateS3Fallback(nextReset(period));
+		activateS3Fallback(until, !brief);
+		if (brief) return;
+		// Neutral toast(): the richColors warning variant clashes with the app style.
 		notify(() =>
-			toast('API rate limit exceeded', {
-				description: `Switched to the slower S3 endpoint until the ${label} limit resets.`
+			toast('API rate limit reached', {
+				description: `Switched to the slower S3 endpoint until ${timeOf(until)}.`
 			})
 		);
-	} else {
-		// Auto switch disabled: offer the switch instead of performing it.
-		notify(() =>
-			toast('API rate limit exceeded', {
-				description: 'Requests are being rejected until the limit resets.',
-				duration: Number.POSITIVE_INFINITY,
-				action: {
-					label: 'Use slower endpoint',
-					onClick: () => activateS3Fallback(nextReset(period))
-				}
-			})
-		);
+		return;
 	}
+	if (brief || Date.now() < offeredUntil) return;
+	offeredUntil = until;
+	notify(() =>
+		toast('API rate limit reached', {
+			description: `Requests are rejected until ${timeOf(until)}.`,
+			duration: Number.POSITIVE_INFINITY,
+			action: {
+				label: 'Use slower endpoint',
+				onClick: () => activateS3Fallback(until)
+			}
+		})
+	);
 };
 
-const increment = (): void => {
-	const day = utcDay();
-	const hour = utcHour();
-	const minute = utcMinute();
-	apiRequestCounter.update((counter) => ({
-		day,
-		count: counter.day === day ? counter.count + 1 : 1,
-		hour,
-		hourCount: counter.hour === hour ? counter.hourCount + 1 : 1,
-		minute,
-		minuteCount: counter.minute === minute ? counter.minuteCount + 1 : 1
-	}));
-	if (get(apiRequestCounter).count >= DAILY_REQUEST_LIMIT) onLimitReached();
+/**
+ * Follow the quota a response from the data API reports. A response that
+ * leaves no calls says the next request will be rejected, so the switch does
+ * not wait for requests to fail first.
+ */
+const onResponse = (res: Response): void => {
+	const now = Date.now();
+	// A response served from a cache carries the quota of an earlier time
+	const quota = liveQuota(quotaOf(res.headers), now);
+	if (quota) apiQuota.set(quota);
+	if (res.status === 429) {
+		const retryAfter = Number(res.headers.get('retry-after') ?? NaN);
+		if (isFinite(retryAfter)) {
+			onQuotaExhausted(now + retryAfter * 1000, quota?.windowSeconds);
+		} else if (!quota) {
+			onQuotaExhausted(now + UNKNOWN_LIMIT_MS, undefined);
+		} else if (quota.remaining < 1) {
+			onQuotaExhausted(quota.resetAt, quota.windowSeconds);
+		}
+		// With calls left it was too many requests at once, which passes by itself
+		return;
+	}
+	if (quota && quota.remaining < 1) onQuotaExhausted(quota.resetAt, quota.windowSeconds);
 };
 
 let installed = false;
 
 /**
- * Count every HTTP request to the data API by wrapping `window.fetch`.
+ * Follow the quota of the data API by wrapping `window.fetch`.
  * All data traffic (block cache misses, HEAD metadata probes, meta JSONs)
  * goes through main-thread fetch, so one wrapper sees it all. While an S3 or
  * custom endpoint override is active, requests are rewritten here at the
@@ -222,14 +230,13 @@ export const installRequestCounter = (): void => {
 		try {
 			url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
 		} catch {
-			// Counting must never break a request.
+			// Following the quota must never break a request.
 		}
 		if (!url.startsWith(BASE_URI)) return originalFetch.call(window, input, init);
 		const base = rewriteBase();
 		const targetUrl = base ? base + url.slice(BASE_URI.length) : url;
-		// Only requests that end up on the rate-limited endpoint count.
+		// Only the rate-limited endpoint reports a quota.
 		const limited = targetUrl.startsWith(DATA_SPATIAL_BASE_URI);
-		if (limited) increment();
 		const targetInput = !base
 			? input
 			: typeof input === 'string' || input instanceof URL
@@ -237,11 +244,7 @@ export const installRequestCounter = (): void => {
 				: new Request(targetUrl, input);
 		const response = originalFetch.call(window, targetInput, init);
 		if (limited) {
-			response
-				.then((res) => {
-					if (res.status === 429) on429(res);
-				})
-				.catch(() => {});
+			response.then(onResponse).catch(() => {});
 		}
 		return response;
 	};

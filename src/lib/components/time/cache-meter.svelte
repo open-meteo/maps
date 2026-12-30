@@ -2,7 +2,7 @@
 	import { onDestroy, onMount } from 'svelte';
 
 	import { getBlockCacheStats } from '#lib/stores/om-protocol-settings.js';
-	import { DAILY_REQUEST_LIMIT, apiRequestCounter, utcDay } from '#lib/stores/request-counter.js';
+	import { apiQuota, liveQuota, quotaWindowLabel } from '#lib/stores/request-counter.js';
 
 	import * as Popover from '#lib/components/ui/popover/index.js';
 
@@ -10,7 +10,10 @@
 
 	let vram = $state({ bytes: 0, budgetBytes: 1 });
 	let ram = $state({ persistentBytes: 0, maxBytes: 1 });
-	const requests = $derived($apiRequestCounter.day === utcDay() ? $apiRequestCounter.count : 0);
+	// The quota the data API last reported, while its window lasts
+	let now = $state(Date.now());
+	const quota = $derived(liveQuota($apiQuota, now));
+	const calls = $derived(quota ? Math.ceil(quota.limit - quota.remaining) : 0);
 
 	const mb = (bytes: number) => (bytes / (1024 * 1024)).toFixed(0);
 	const pct = (part: number, whole: number) => Math.min(100, (100 * part) / Math.max(1, whole));
@@ -30,10 +33,12 @@
 			color: 'bg-amber-500/80'
 		},
 		{
-			label: 'API requests today',
-			value: `${requests.toLocaleString()} / ${DAILY_REQUEST_LIMIT.toLocaleString()}`,
-			fill: pct(requests, DAILY_REQUEST_LIMIT),
-			color: requests >= DAILY_REQUEST_LIMIT ? 'bg-red-500/80' : 'bg-emerald-500/80'
+			label: `API calls ${quotaWindowLabel(quota?.windowSeconds)}`.trim(),
+			value: quota
+				? `${calls.toLocaleString()} / ${quota.limit.toLocaleString()}`
+				: 'none recently',
+			fill: quota ? pct(calls, quota.limit) : 0,
+			color: quota && quota.remaining < 1 ? 'bg-red-500/80' : 'bg-emerald-500/80'
 		}
 	]);
 
@@ -45,6 +50,7 @@
 	let polls = 0;
 	let scanning = false;
 	const poll = async () => {
+		now = Date.now();
 		vram = getGpuMemoryUsage();
 		if (scanning || polls++ % SCAN_EVERY !== 0) return;
 		scanning = true;
@@ -63,7 +69,8 @@
 </script>
 
 <!-- Fill of the GPU texture cache (top), the data block cache (middle) and the
-     daily API request budget (bottom). The bars carry no text: a tap names them. -->
+     API quota window with the fewest calls left (bottom). The bars carry no
+     text: a tap names them. -->
 <Popover.Root>
 	<Popover.Trigger
 		class="flex h-6 w-10 cursor-pointer flex-col justify-center gap-0.75 rounded-md px-0.5 hover:bg-foreground/10 md:h-5.5"
