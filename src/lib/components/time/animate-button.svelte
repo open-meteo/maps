@@ -10,7 +10,7 @@
 
 	import * as Select from '#lib/components/ui/select/index.js';
 
-	import { MILLISECONDS_PER_DAY } from '#lib/constants.js';
+	import { animationPace, animationRanges } from '#lib/animation.js';
 	import {
 		type PreparedTimestep,
 		changeOMfileURL,
@@ -22,18 +22,16 @@
 	import { formatISOWithoutTimezone } from '#lib/time-format.js';
 	import { updateUrl } from '#lib/url.js';
 
-	type AnimateRange = '1d' | '2d' | '5d';
-
-	const animateRanges = new Map<AnimateRange, string>([
-		['1d', '1 day'],
-		['2d', '2 days'],
-		['5d', '5 days']
-	]);
-	const rangeDays: Record<AnimateRange, number> = { '1d': 1, '2d': 2, '5d': 5 };
+	const validTimes = $derived(
+		($metaJson?.valid_times ?? []).map((validTime: string) => new Date(validTime))
+	);
+	const ranges = $derived(animationRanges(validTimes));
 
 	// 1 day is the sweet spot: hourly steps on most domains, so the loop is
 	// smooth, and after the first pass every frame is served from cache.
-	let selectedRange: AnimateRange = $state('1d');
+	let selectedRange = $state('1d');
+	// A run with other ranges than the one picked starts on its shortest
+	const range = $derived(ranges.find(({ value }) => value === selectedRange) ?? ranges[0]);
 	let playing = $state(false);
 	/** Streaming stall: the playhead caught up with the not-yet-loaded steps. */
 	let buffering = $state(false);
@@ -42,6 +40,8 @@
 
 	// Fixed at play(): the loop always returns to the time it started from.
 	let windowStart = 0;
+	const windowEnd = (): number =>
+		range.ms !== undefined ? windowStart + range.ms : (validTimes.at(-1)?.getTime() ?? windowStart);
 
 	let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -51,10 +51,6 @@
 	// instead of each one arriving late by its own load time.
 	let upcoming: { step: Date; frame: PreparedTimestep } | undefined;
 
-	// While playing, the GPU layers' value blend is set to exactly this frame
-	// interval, so each step morphs right into the next: one continuous
-	// animation instead of blend-then-hold.
-	const FRAME_MS = 350;
 	// A frame that is not loaded on its beat is looked at again this soon: it
 	// shows when it is ready, not a whole beat later
 	const RETRY_MS = 40;
@@ -105,10 +101,10 @@
 
 	const tick = () => {
 		if (!playing) return;
-		const windowEnd = windowStart + rangeDays[selectedRange] * MILLISECONDS_PER_DAY;
-		const steps = ($metaJson?.valid_times ?? [])
-			.map((validTime: string) => new Date(validTime))
-			.filter((step) => step.getTime() >= windowStart && step.getTime() <= windowEnd);
+		const end = windowEnd();
+		const steps = validTimes.filter(
+			(step) => step.getTime() >= windowStart && step.getTime() <= end
+		);
 		if (steps.length < 2) {
 			stop();
 			toast.warning('Not enough time steps to animate');
@@ -128,11 +124,21 @@
 			return;
 		}
 		buffering = false;
-		timer = setTimeout(tick, FRAME_MS);
+		// Nothing shown yet: the first step follows as soon as it is loaded
+		let beatMs = RETRY_MS;
+		// The pace follows how far the step lies from the one on screen (see
+		// animationPace). Where the blend lasts the whole beat each step morphs
+		// right into the next, one continuous movement.
+		const stepTo = (step: Date) => {
+			const pace = animationPace(Math.abs(step.getTime() - $time.getTime()));
+			setRasterFadeMs(pace.blendMs);
+			beatMs = pace.beatMs;
+			$time = step;
+			updateUrl('time', formatISOWithoutTimezone(step));
+		};
 
 		if (upcoming) {
-			$time = upcoming.step;
-			updateUrl('time', formatISOWithoutTimezone(upcoming.step));
+			stepTo(upcoming.step);
 			upcoming.frame.show();
 			// The regular path as well: it follows up on what a frame loaded ahead
 			// leaves for later, and loads the frame afresh where another change to
@@ -145,10 +151,10 @@
 			upcoming = { step: next, frame };
 		} else {
 			upcoming = undefined;
-			$time = next;
-			updateUrl('time', formatISOWithoutTimezone(next));
+			stepTo(next);
 			changeOMfileURL();
 		}
+		timer = setTimeout(tick, beatMs);
 	};
 
 	const play = () => {
@@ -159,8 +165,7 @@
 		windowStart = $time.getTime();
 		playing = true;
 		$animating = true;
-		setRasterFadeMs(FRAME_MS);
-		startBuffering(windowStart + rangeDays[selectedRange] * MILLISECONDS_PER_DAY);
+		startBuffering(windowEnd());
 		tick();
 	};
 
@@ -227,7 +232,7 @@
 			? buffering
 				? 'Buffering…'
 				: 'Pause the animation (Space)'
-			: `Play the map forward from the selected time, over ${animateRanges.get(selectedRange)} (Space)`}
+			: `Play the map forward from the selected time, ${range.ms === undefined ? 'to the end of the run' : `over ${range.label}`} (Space)`}
 	>
 		<svg
 			xmlns="http://www.w3.org/2000/svg"
@@ -258,10 +263,10 @@
 	<div class="h-3 w-px bg-foreground/15"></div>
 	<Select.Root
 		type="single"
-		value={selectedRange}
+		value={range.value}
 		onValueChange={(v) => {
 			if (v) {
-				selectedRange = v as AnimateRange;
+				selectedRange = v;
 			}
 		}}
 	>
@@ -272,11 +277,10 @@
 		>
 			<!-- On a wide screen every choice takes part in the width, see above -->
 			<span class="grid text-left">
-				{#each animateRanges as [value, label] (value)}
+				{#each ranges as { value, label } (value)}
 					<span
-						class="col-start-1 row-start-1 {value === selectedRange
-							? ''
-							: 'invisible max-md:hidden'}">{label}</span
+						class="col-start-1 row-start-1 {value === range.value ? '' : 'invisible max-md:hidden'}"
+						>{label}</span
 					>
 				{/each}
 			</span>
@@ -287,7 +291,7 @@
 			align="start"
 		>
 			<Select.Label>Animate over</Select.Label>
-			{#each Array.from(animateRanges.entries()) as [value, label] (value)}
+			{#each ranges as { value, label } (value)}
 				<Select.Item {value} {label} class="cursor-pointer text-xs">
 					{label}
 				</Select.Item>
