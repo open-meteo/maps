@@ -17,6 +17,7 @@ import {
 
 import { chartSources } from './chart';
 import { compareDomain } from './compare';
+import { gpuRenderOptions } from './gpu-render';
 
 import type {
 	Data,
@@ -91,13 +92,15 @@ export const omProtocolSettings: Writable<OmProtocolSettings> = writable({
 // needs one per source, times two while cross-fading between timesteps, plus
 // headroom for pan/zoom-created partial-bounds states. The compare map draws
 // the same chart for a second domain through the same protocol instance, so
-// it needs the same number of states again.
-derived([chartSources, compareDomain], ([sources, compared]) => ({
+// it needs the same number of states again. So does the wind that carries
+// rain and cloud through the blend: one more state beside each field's.
+derived([chartSources, compareDomain, gpuRenderOptions], ([sources, compared, gpuRender]) => ({
 	sources,
-	compared
-})).subscribe(({ sources, compared }) => {
+	compared,
+	advected: gpuRender.temporalBlend && gpuRender.advectedBlend
+})).subscribe(({ sources, compared, advected }) => {
 	omProtocolSettings.update((settings) => ({
 		...settings,
-		maxStatesWithData: Math.max(4, sources.length * 2) * (compared ? 2 : 1)
+		maxStatesWithData: Math.max(4, sources.length * 2) * (compared ? 2 : 1) * (advected ? 2 : 1)
 	}));
 });

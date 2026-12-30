@@ -378,7 +378,11 @@ export const prepareCompareFrame = (
 		time: nearest,
 		validTimes: meta.valid_times
 	};
-	const renderState = buildRenderState(sources, (source) => getOmUrlForSource(source, path));
+	const renderState = buildRenderState(
+		sources,
+		(source) => getOmUrlForSource(source, path),
+		meta.variables
+	);
 	updateCompareBorders();
 	if (!renderState) return undefined;
 	return (barrier) => {

@@ -51,6 +51,8 @@ export interface GpuRasterSlotSpec {
 	particles?: GpuParticleConfig;
 	/** In-shader contour isoline styling. */
 	contours?: GpuContourStyle;
+	/** Wind variables that carry the field through the temporal blend, best first. */
+	advectWinds?: string[];
 }
 
 export interface GpuRasterManagerOptions {
@@ -85,6 +87,7 @@ interface Slot {
 	arrowsKey: string;
 	particlesKey: string;
 	contoursKey: string;
+	advectKey: string;
 	/** Pair the layer was last told to hold, until a plain commit replaces it. */
 	held?: HeldPair;
 	/** Pair asked for while `held` was still loading; loads once that one shows. */
@@ -201,7 +204,8 @@ export class GpuRasterManager {
 					beforeLayer: spec.beforeLayer,
 					arrowsKey: '',
 					particlesKey: '',
-					contoursKey: ''
+					contoursKey: '',
+					advectKey: ''
 				};
 				this.slots.set(spec.key, slot);
 				entering.push(slot);
@@ -232,6 +236,12 @@ export class GpuRasterManager {
 				slot.contoursKey = contoursKey;
 				slot.layer.setContours(spec.contours);
 			}
+			const advectKey = spec.advectWinds?.join() ?? '';
+			if (slot.advectKey !== advectKey) {
+				slot.advectKey = advectKey;
+				// Read with the next URL the layer loads
+				slot.layer.setAdvection(spec.advectWinds);
+			}
 			if (this.holding && slot.held && slot.held.state !== 'failed') {
 				// The pair owns the layer's data: the URL only names which of its
 				// two timesteps the rest of the app reads (popup, cache meter)
@@ -249,6 +259,7 @@ export class GpuRasterManager {
 			}
 		}
 		if (heldMoved) this.opts.onShown?.();
+		this.restack(specs);
 
 		// A replaced source (e.g. a variable switch swaps the slot key) keeps its
 		// old layer on screen while the new one loads, then both dissolve — the
@@ -422,6 +433,29 @@ export class GpuRasterManager {
 				const wanted = takeWanted();
 				if (wanted) this.holdSlot(slot, wanted);
 			});
+	}
+
+	/**
+	 * Stack the layers of each anchor in the order of `specs`, the first one
+	 * lowest. A slot lives for as long as its source stays in the chart and a
+	 * new layer goes in right under its anchor, so left alone the stacking
+	 * would follow the order the sources were first shown in, not the chart's.
+	 */
+	private restack(specs: GpuRasterSlotSpec[]): void {
+		const wanted = new Map<string, string[]>();
+		for (const spec of specs) {
+			const id = this.slots.get(spec.key)?.layer.id;
+			if (!id || !this.map.getLayer(id) || !this.map.getLayer(spec.beforeLayer)) continue;
+			const ids = wanted.get(spec.beforeLayer);
+			if (ids) ids.push(id);
+			else wanted.set(spec.beforeLayer, [id]);
+		}
+		const stacked = this.map.getLayersOrder();
+		for (const [anchor, ids] of wanted) {
+			const current = stacked.filter((id) => ids.includes(id));
+			if (current.every((id, i) => id === ids[i])) continue;
+			for (const id of ids) this.map.moveLayer(id, anchor);
+		}
 	}
 
 	/** Cross-dissolve entering layers over retiring ones, then drop the old. */
