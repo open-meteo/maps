@@ -42,6 +42,7 @@ let contentDiv: HTMLDivElement | undefined;
 let arrowSpan: HTMLSpanElement | undefined;
 let arrowSvg: SVGSVGElement | undefined;
 let arrowPath: SVGPathElement | undefined;
+let labelSpan: HTMLSpanElement | undefined;
 let valueSpan: HTMLSpanElement | undefined;
 let unitSpan: HTMLSpanElement | undefined;
 let elevationSpan: HTMLSpanElement | undefined;
@@ -347,6 +348,9 @@ const initPopupDiv = (): void => {
 	arrowSvg = arrowSpan.querySelector('svg') ?? undefined;
 	arrowPath = arrowSpan.querySelector('.popup-arrow-path') ?? undefined;
 
+	// Which layer the value is of, where the chart has several
+	labelSpan = document.createElement('span');
+	labelSpan.classList.add('popup-label');
 	valueSpan = document.createElement('span');
 	valueSpan.classList.add('popup-value');
 	unitSpan = document.createElement('span');
@@ -355,6 +359,7 @@ const initPopupDiv = (): void => {
 	elevationSpan.classList.add('popup-elevation');
 
 	contentDiv.append(arrowSpan);
+	contentDiv.append(labelSpan);
 	contentDiv.append(valueSpan);
 	contentDiv.append(unitSpan);
 	contentDiv.append(elevationSpan);
@@ -423,6 +428,10 @@ const shortLabel = (variable: string): string => {
 	return level?.unit === 'hPa' ? `${short} ${level.level}` : short;
 };
 
+/** A colour of a scale as the layer shows it on the map, at the opacity of the weather layer. */
+const swatchColor = (color: number[]): string =>
+	`rgba(${color[0]}, ${color[1]}, ${color[2]}, ${((color[3] ?? 1) * get(opacity)) / 100})`;
+
 /** Pressure/height context lines render even smaller than the other extras. */
 const isPressureOrHeight = (variable: string): boolean =>
 	variable === 'pressure_msl' || variable.startsWith('geopotential_height');
@@ -485,10 +494,16 @@ const updateExtraSources = async (
 				);
 				const label = shortLabel(source.variable);
 				const unit = getDisplayUnit(colorScale.unit, units);
-				if (!isFinite(value)) return { text: `${label}: –`, small: false, muted: true };
+				if (!isFinite(value)) {
+					return { text: `${label}: –`, small: false, muted: true, raster: !!source.raster };
+				}
 				const displayValue = convertValue(value, colorScale.unit, units);
 				return {
 					text: `${label}: ${displayValue.toFixed(1)} ${unit}`,
+					// What the layer paints here, for a layer that paints: the chip
+					// only has room for the colour of the first one
+					color: source.raster ? swatchColor(getColor(colorScale, value)) : undefined,
+					raster: !!source.raster,
 					small: isPressureOrHeight(source.variable),
 					// A line whose value displays as zero is context, not signal
 					muted: Math.round(Math.abs(displayValue) * 10) === 0
@@ -500,17 +515,26 @@ const updateExtraSources = async (
 	);
 
 	if (seq !== popupUpdateSeq) return;
+	const shown = lines.filter((line) => line !== undefined);
+	// Every line gets the room of a swatch once one has it, so the labels of
+	// lines and painted layers stay in one column
+	const swatches = shown.some((line) => line.raster);
 	extrasDiv.replaceChildren(
-		...lines
-			.filter((line) => line !== undefined)
-			.map((line) => {
-				const lineDiv = document.createElement('div');
-				lineDiv.classList.add('popup-extra-line');
-				if (line.small) lineDiv.classList.add('popup-extra-line-sm');
-				if (line.muted) lineDiv.classList.add('popup-extra-line-muted');
-				lineDiv.innerText = line.text;
-				return lineDiv;
-			})
+		...shown.map((line) => {
+			const lineDiv = document.createElement('div');
+			lineDiv.classList.add('popup-extra-line');
+			if (line.small) lineDiv.classList.add('popup-extra-line-sm');
+			if (line.muted) lineDiv.classList.add('popup-extra-line-muted');
+			if (swatches) {
+				const swatch = document.createElement('span');
+				swatch.classList.add('popup-extra-swatch');
+				if (line.color) swatch.style.backgroundColor = line.color;
+				else if (!line.raster) swatch.classList.add('popup-extra-swatch-none');
+				lineDiv.append(swatch);
+			}
+			lineDiv.append(line.text);
+			return lineDiv;
+		})
 	);
 	adjustStemForExtras();
 };
@@ -551,6 +575,7 @@ const updatePopupContent = async (coordinates: maplibregl.LngLat): Promise<void>
 		contentDiv.style.color = '';
 		setArrow(undefined, 0);
 		showPopupCell(undefined);
+		if (labelSpan) labelSpan.innerText = '';
 		valueSpan.innerText = 'No layers';
 		unitSpan.innerText = '';
 		elevationSpan.innerText = hasElevation ? `${Math.round(elevation)}m` : '';
@@ -572,6 +597,13 @@ const updatePopupContent = async (coordinates: maplibregl.LngLat): Promise<void>
 	]);
 	if (seq !== popupUpdateSeq) return;
 
+	// With one layer the value needs no name; with several, the lines below
+	// name theirs and this one would be the only value without
+	if (labelSpan) {
+		labelSpan.innerText =
+			isFinite(value) && get(chartSources).length > 1 ? shortLabel(primary.variable) : '';
+	}
+
 	if (isFinite(value)) {
 		const omProtocolSettingsState = get(omProtocolSettings);
 		const clippingOptions = omProtocolSettingsState.clippingOptions;
@@ -586,6 +618,7 @@ const updatePopupContent = async (coordinates: maplibregl.LngLat): Promise<void>
 				contentDiv.style.color = '';
 				setArrow(undefined, 0);
 				showPopupCell(undefined);
+				if (labelSpan) labelSpan.innerText = '';
 				valueSpan.innerText = 'Outside clip';
 				unitSpan.innerText = '';
 				elevationSpan.innerText = hasElevation ? `${Math.round(elevation)}m` : '';

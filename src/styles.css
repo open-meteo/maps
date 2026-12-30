@@ -426,6 +426,20 @@
 	}
 }
 
+/* The layer the value belongs to, in a chart with several: small beside the
+   value it names, in the chip's own text colour */
+.popup-label {
+	font-size: 0.65rem;
+	font-weight: normal;
+	opacity: 0.8;
+	margin-right: 2px;
+	white-space: nowrap;
+}
+
+.popup-label:empty {
+	display: none;
+}
+
 .popup-extras {
 	display: flex;
 	flex-direction: column;
@@ -451,6 +465,23 @@
 .popup-extra-line-sm {
 	font-size: 0.55rem;
 	opacity: 0.7;
+}
+
+/* The colour a painted layer has at the point. Outlined, so one that paints
+   nothing there (a clear band) still shows as an empty box */
+.popup-extra-swatch {
+	display: inline-block;
+	width: 0.55rem;
+	height: 0.55rem;
+	margin-right: 0.25rem;
+	border-radius: 2px;
+	box-shadow: 0 0 0 1px rgba(100, 100, 100, 0.6);
+	vertical-align: -0.03rem;
+}
+
+/* A layer of lines or arrows only keeps the room, for the labels to line up */
+.popup-extra-swatch-none {
+	visibility: hidden;
 }
 
 /* Zero / no-data lines are context only */
