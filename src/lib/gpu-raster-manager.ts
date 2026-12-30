@@ -115,6 +115,7 @@ export class GpuRasterManager {
 	private slots = new Map<string, Slot>();
 	private pendingLoads = 0;
 	private fadeMs: number | undefined;
+	private maxBlendFps: number | undefined;
 	private dissolve: { raf: number; transition: Transition } | undefined;
 	private pendingTransition: Transition | undefined;
 	/** Between hold() and release(): held slots keep their pair across show(). */
@@ -187,6 +188,7 @@ export class GpuRasterManager {
 					drawRaster: spec.raster,
 					textureCacheMb: this.opts.textureCacheMb,
 					fadeMs: this.fadeMs,
+					maxBlendFps: this.maxBlendFps,
 					onFatalError: (error) => this.opts.onFatalError?.(error)
 				});
 				const before = this.map.getLayer(spec.beforeLayer) ? spec.beforeLayer : undefined;
@@ -570,6 +572,12 @@ export class GpuRasterManager {
 	setFadeMs(fadeMs: number): void {
 		this.fadeMs = fadeMs;
 		for (const slot of this.slots.values()) slot.layer.setFadeMs(fadeMs);
+	}
+
+	/** Limit the frame rate of that blend on every layer (current and future); 0 lifts the limit. */
+	setMaxBlendFps(fps: number): void {
+		this.maxBlendFps = fps;
+		for (const slot of this.slots.values()) slot.layer.setMaxBlendFps(fps);
 	}
 
 	/**
