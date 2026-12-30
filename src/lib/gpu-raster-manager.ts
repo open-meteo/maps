@@ -256,6 +256,7 @@ export class GpuRasterManager {
 			}
 		}
 		if (heldMoved) this.opts.onShown?.();
+		this.restack(specs);
 
 		// A replaced source (e.g. a variable switch swaps the slot key) keeps its
 		// old layer on screen while the new one loads, then both dissolve — the
@@ -429,6 +430,29 @@ export class GpuRasterManager {
 				const wanted = takeWanted();
 				if (wanted) this.holdSlot(slot, wanted);
 			});
+	}
+
+	/**
+	 * Stack the layers of each anchor in the order of `specs`, the first one
+	 * lowest. A slot lives for as long as its source stays in the chart and a
+	 * new layer goes in right under its anchor, so left alone the stacking
+	 * would follow the order the sources were first shown in, not the chart's.
+	 */
+	private restack(specs: GpuRasterSlotSpec[]): void {
+		const wanted = new Map<string, string[]>();
+		for (const spec of specs) {
+			const id = this.slots.get(spec.key)?.layer.id;
+			if (!id || !this.map.getLayer(id) || !this.map.getLayer(spec.beforeLayer)) continue;
+			const ids = wanted.get(spec.beforeLayer);
+			if (ids) ids.push(id);
+			else wanted.set(spec.beforeLayer, [id]);
+		}
+		const stacked = this.map.getLayersOrder();
+		for (const [anchor, ids] of wanted) {
+			const current = stacked.filter((id) => ids.includes(id));
+			if (current.every((id, i) => id === ids[i])) continue;
+			for (const id of ids) this.map.moveLayer(id, anchor);
+		}
 	}
 
 	/** Cross-dissolve entering layers over retiring ones, then drop the old. */

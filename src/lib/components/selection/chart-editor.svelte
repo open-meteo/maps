@@ -1,7 +1,11 @@
 <script lang="ts">
 	import { get } from 'svelte/store';
 
+	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
+	import ChevronUpIcon from '@lucide/svelte/icons/chevron-up';
 	import LayersIcon from '@lucide/svelte/icons/layers';
+	import LockIcon from '@lucide/svelte/icons/lock';
+	import LockOpenIcon from '@lucide/svelte/icons/lock-open';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import SaveIcon from '@lucide/svelte/icons/save';
 	import WavesIcon from '@lucide/svelte/icons/waves';
@@ -12,6 +16,7 @@
 	import {
 		activeChart,
 		isSingleVariableChart,
+		moveSource,
 		removeSource,
 		saveCurrentChart,
 		updateSource
@@ -37,6 +42,14 @@
 
 	let showSaveInput = $state(false);
 	let saveName = $state('');
+
+	// The order of the layers is locked until asked for: its buttons would
+	// crowd rows that are rarely reordered
+	let unlocked = $state(false);
+	const reordering = $derived(unlocked && $activeChart.sources.length > 1);
+
+	/** Top row first: the list reads like the stack on the map, the last source on top. */
+	const rows = $derived($activeChart.sources.map((source, i) => ({ source, i })).reverse());
 
 	const toggle = (index: number, source: ChartSource, key: 'raster' | 'contours' | 'arrows') => {
 		updateSource(index, { [key]: !source[key] });
@@ -110,7 +123,7 @@
 </script>
 
 <div class="flex flex-col gap-1 py-1 pb-1.5">
-	{#each $activeChart.sources as source, i (sourceKey(source))}
+	{#each rows as { source, i } (sourceKey(source))}
 		{@const arrowsSupported = variableHasDirections(source.variable)}
 		<div class="flex h-6 items-center gap-1 pr-1 pl-3 text-sm">
 			<div class="truncate" title={source.variable}>
@@ -121,6 +134,26 @@
 				onSelect={(newVariable) => updateSource(i, { variable: newVariable })}
 			/>
 			<div class="ml-auto flex shrink-0 items-center gap-0.5">
+				{#if reordering}
+					<button
+						class="cursor-pointer rounded-sm p-0.5 opacity-60 duration-150 hover:opacity-100 disabled:cursor-not-allowed disabled:opacity-15"
+						title="Move up"
+						aria-label="Move {source.variable} up"
+						disabled={i === $activeChart.sources.length - 1}
+						onclick={() => moveSource(i, i + 1)}
+					>
+						<ChevronUpIcon class="size-3.5" />
+					</button>
+					<button
+						class="cursor-pointer rounded-sm p-0.5 opacity-60 duration-150 hover:opacity-100 disabled:cursor-not-allowed disabled:opacity-15"
+						title="Move down"
+						aria-label="Move {source.variable} down"
+						disabled={i === 0}
+						onclick={() => moveSource(i, i - 1)}
+					>
+						<ChevronDownIcon class="size-3.5" />
+					</button>
+				{/if}
 				{#if source.contours}
 					<Input
 						type="number"
@@ -200,6 +233,22 @@
 			onclick={save}
 		>
 			<SaveIcon class="size-3.5" /> Save chart
+		</button>
+		<button
+			class="hover:bg-primary/10 flex size-6.5 shrink-0 cursor-pointer items-center justify-center rounded opacity-90 disabled:cursor-not-allowed disabled:opacity-30 {reordering
+				? 'bg-primary/20'
+				: 'bg-primary/5'}"
+			title={reordering ? 'Lock the layer order' : 'Unlock to reorder the layers'}
+			aria-label="Reorder the layers"
+			aria-pressed={reordering}
+			disabled={$activeChart.sources.length < 2}
+			onclick={() => (unlocked = !unlocked)}
+		>
+			{#if reordering}
+				<LockOpenIcon class="size-3.5" />
+			{:else}
+				<LockIcon class="size-3.5" />
+			{/if}
 		</button>
 	</div>
 	{#if showSaveInput && !impliedName}

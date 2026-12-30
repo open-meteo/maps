@@ -174,13 +174,13 @@ export const chartPresets: ChartPreset[] = [
 		label: 'Cloud Cover (High/Mid/Low)',
 		description: 'Cloud layers, blue over green over red',
 		group: 'Surface',
-		// Painted top-down, so the low deck stays legible over the layers above
-		// it. Each level has its own colour scale; the opacities let a level
-		// show through the ones below even at full coverage.
+		// Stacked as in the sky, the high deck on top. Each level has its own
+		// colour scale; the opacities let the levels underneath show through
+		// even at full coverage.
 		sources: [
-			{ variable: 'cloud_cover_high', raster: true },
+			{ variable: 'cloud_cover_low', raster: true },
 			{ variable: 'cloud_cover_mid', raster: true, opacity: 0.85 },
-			{ variable: 'cloud_cover_low', raster: true, opacity: 0.75 }
+			{ variable: 'cloud_cover_high', raster: true, opacity: 0.75 }
 		]
 	},
 	// ── Precipitation ───────────────────────────────────────────────────

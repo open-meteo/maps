@@ -181,6 +181,15 @@ export const removeSource = (index: number): void => {
 	activeChart.set(chartFromSources(sources));
 };
 
+/** Move a source to another place in the drawing order (later sources draw on top). */
+export const moveSource = (index: number, to: number): void => {
+	const chart = get(activeChart);
+	if (!chart.sources[index] || !chart.sources[to]) return;
+	const sources = cloneSources(chart.sources);
+	sources.splice(to, 0, ...sources.splice(index, 1));
+	activeChart.set(chartFromSources(sources));
+};
+
 export const saveCurrentChart = (name: string): void => {
 	const trimmed = name.trim();
 	if (!trimmed) return;
