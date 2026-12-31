@@ -149,9 +149,17 @@
 			setRasterFadeMs(stepTo(upcoming.step));
 			upcoming.frame.show();
 			// The regular path as well: it follows up on what a frame loaded ahead
-			// leaves for later, and loads the frame afresh where another change to
-			// the chart replaced it in the meantime
+			// leaves for later, and loads the frame afresh where a moved map or
+			// another change to the chart replaced it in the meantime
 			changeOMfileURL();
+			if (!upcoming.frame.shown()) {
+				// ... and then the step gets its beat before anything is loaded
+				// ahead again: that load would replace this one on the layers in
+				// turn, and the step would never show.
+				upcoming = undefined;
+				timer = setTimeout(tick, beatMs);
+				return;
+			}
 		}
 		const next = steps.find((step) => step.getTime() > current) ?? steps[0];
 		const frame = prepareTimestep(next);

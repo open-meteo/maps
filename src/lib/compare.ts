@@ -386,7 +386,14 @@ export const prepareCompareFrame = (
 	updateCompareBorders();
 	if (!renderState) return undefined;
 	return (barrier) => {
-		shownRenderer = showRenderState(renderState, rasters, frames, shownRenderer, barrier);
+		shownRenderer = showRenderState(
+			renderState,
+			rasters,
+			frames,
+			shownRenderer,
+			barrier,
+			ahead !== undefined
+		);
 	};
 };
 
