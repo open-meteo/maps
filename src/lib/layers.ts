@@ -51,9 +51,9 @@ import {
 	PARTICLE_BASE_WIDTH_PX,
 	PARTICLE_REF_AREA
 } from '#lib/constants.js';
+import { dataFileUrl } from '#lib/data-url.js';
 import { type FrameChannel, FrameManager } from '#lib/frame-manager.js';
 import { GpuRasterManager, type GpuRasterSlotSpec } from '#lib/gpu-raster-manager.js';
-import { BASE_URI, fmtModelRun, fmtSelectedTime } from '#lib/helpers.js';
 import { rasterChannel, vectorChannel } from '#lib/om-layer-defs.js';
 
 import { prepareCompareFrame, updateCompareBorders } from './compare';
@@ -711,9 +711,8 @@ export const getTimestepResidency = (times: Date[]): TimestepResidency[] => {
 	const variableValue = get(variableStore);
 	const view = currentBounds;
 	if (!run || !domainValue || !variableValue || !view) return base;
-	const runPath = fmtModelRun(run);
 	return base.map((state, i) => {
-		const url = `${BASE_URI}/${domainValue}/${runPath}/${fmtSelectedTime(times[i])}.om`;
+		const url = dataFileUrl(domainValue, run, times[i]);
 		// A seamless composite reads the files of its sub-domains, never its own
 		const files = filesOf?.(url, times[i]) ?? [url];
 		if (files.length === 0) return 'none';
@@ -753,9 +752,8 @@ export const getTimestepExtrasCached = (times: Date[]): boolean[] => {
 	const extras = chartStepVariables().slice(1);
 	if (!run || !domainValue || !view || extras.length === 0) return times.map(() => true);
 	const filesOf = seamlessFilesOf(run);
-	const runPath = fmtModelRun(run);
 	return times.map((time) => {
-		const url = `${BASE_URI}/${domainValue}/${runPath}/${fmtSelectedTime(time)}.om`;
+		const url = dataFileUrl(domainValue, run, time);
 		return (filesOf?.(url, time) ?? [url]).every((file) =>
 			extras.every((variable) => cachedCoverage(file, variable, view) !== 'none')
 		);

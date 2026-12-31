@@ -9,11 +9,12 @@
  * other data. One box per file has to do; the blocks actually in the cache
  * are not known here.
  */
-import { GridFactory, domainOptions } from '@openmeteo/weather-map-layer';
+import { GridFactory } from '@openmeteo/weather-map-layer';
 
 import { browser } from '$app/env';
 
 import { BLOCK_CACHE_NAME } from '#lib/constants.js';
+import { domainOptions } from '#lib/domains.js';
 
 import type { Bounds } from '@openmeteo/weather-map-layer';
 

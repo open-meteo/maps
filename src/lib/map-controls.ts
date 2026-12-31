@@ -2,7 +2,6 @@ import { get } from 'svelte/store';
 
 import {
 	GridFactory,
-	domainOptions,
 	getConcreteDomainValue,
 	omProtocol,
 	updateCurrentBounds
@@ -25,6 +24,7 @@ import {
 import { domain as d } from '#lib/stores/variables.js';
 
 import { BEFORE_LAYER_RASTER, HILLSHADE_LAYER } from '#lib/constants.js';
+import { domainOptions } from '#lib/domains.js';
 
 import { setBasemapOpacity, withImagery, withMapOpacity } from './basemap';
 import { reloadCompareStyle } from './compare';
