@@ -92,7 +92,48 @@ describe('selectModelRun', () => {
 	});
 });
 
+describe('stepBlendMs', () => {
+	it('keeps the usual blend for a step on its own', async () => {
+		const { stepBlendMs } = await load();
+		expect(stepBlendMs(Infinity)).toBe(250);
+		expect(stepBlendMs(1000)).toBe(250);
+	});
+
+	it('ends before the next step when steps follow each other quickly', async () => {
+		const { stepBlendMs } = await load();
+		// the pace of a held arrow key
+		expect(stepBlendMs(150)).toBe(120);
+		expect(stepBlendMs(200)).toBe(160);
+		for (const sinceLast of [150, 180, 220, 300]) {
+			expect(stepBlendMs(sinceLast)).toBeLessThan(sinceLast);
+		}
+	});
+
+	it('is never shorter than the blend of a scrub', async () => {
+		const { stepBlendMs } = await load();
+		expect(stepBlendMs(20)).toBe(120);
+	});
+});
+
 describe('selectTime', () => {
+	it('gives quick steps a blend that ends before the next one', async () => {
+		const { selectTime } = await load();
+		const { setRasterFadeMs } = await import('#lib/layers.js');
+		const fade = vi.mocked(setRasterFadeMs);
+		const now = vi.spyOn(performance, 'now');
+
+		now.mockReturnValue(10_000);
+		await selectTime(new Date(LATEST + 4 * HOUR));
+		expect(fade).toHaveBeenLastCalledWith(250);
+		now.mockReturnValue(10_150);
+		await selectTime(new Date(LATEST + 5 * HOUR));
+		expect(fade).toHaveBeenLastCalledWith(120);
+		now.mockReturnValue(12_000);
+		await selectTime(new Date(LATEST + 6 * HOUR));
+		expect(fade).toHaveBeenLastCalledWith(250);
+		now.mockRestore();
+	});
+
 	it('keeps a locked run from being left', async () => {
 		const { selectTime, time, modelRunLocked } = await load();
 		modelRunLocked.set(true);
