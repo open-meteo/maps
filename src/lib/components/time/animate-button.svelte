@@ -143,13 +143,11 @@
 		};
 
 		if (upcoming) {
-			const blendMs = stepTo(upcoming.step);
+			// Before the step is shown: a blend runs for the duration that is set
+			// when it starts. Set afterwards, it would only reach the next step,
+			// and the first one would be over in the short blend of a scrub.
+			setRasterFadeMs(stepTo(upcoming.step));
 			upcoming.frame.show();
-			// Only once the step is shown: the layers measure a blend by the
-			// duration set at the moment they look, so a longer one set before
-			// would reopen the blend that has just ended, and the step would
-			// start from a mix of the two frames before it
-			setRasterFadeMs(blendMs);
 			// The regular path as well: it follows up on what a frame loaded ahead
 			// leaves for later, and loads the frame afresh where another change to
 			// the chart replaced it in the meantime
