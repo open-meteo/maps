@@ -590,6 +590,25 @@ export class GpuRasterManager {
 		}
 	}
 
+	/**
+	 * Bring the rasters of `specs` onto the GPU without showing them, where
+	 * the texture budget has room (WeatherGpuLayer.warmUrl): a time step a
+	 * prefetch has cached then shows without an upload. Only for the layers on
+	 * the map, whose texture cache it fills. False once a raster did not fit,
+	 * or has no texture of its own to keep: nothing after it will either.
+	 */
+	async warm(specs: GpuRasterSlotSpec[], signal?: AbortSignal): Promise<boolean> {
+		this.syncBounds();
+		let room = true;
+		for (const spec of specs) {
+			const slot = this.slots.get(spec.key);
+			if (!slot || !spec.raster) continue;
+			const warmed = await slot.layer.warmUrl(spec.url, signal).catch(() => false);
+			if (!warmed) room = false;
+		}
+		return room;
+	}
+
 	/** True when every one of `specs` is what its layer shows. */
 	shows(specs: GpuRasterSlotSpec[]): boolean {
 		return specs.every((spec) => this.slots.get(spec.key)?.url === spec.url);

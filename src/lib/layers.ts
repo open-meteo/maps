@@ -499,6 +499,20 @@ export interface PreparedTimestep {
  */
 export const prepareTimestep = (time: Date): PreparedTimestep | undefined => showChart(time);
 
+/**
+ * Bring the active chart at `time` onto the GPU without showing it, for a
+ * prefetch that has its data in the cache. False once the texture budget has
+ * no room for another time step, and where the map does not draw on the GPU.
+ */
+export const warmTimestep = (time: Date, signal?: AbortSignal): Promise<boolean> => {
+	if (!gpuRasters || get(activeRenderer) !== 'gpu') return Promise.resolve(false);
+	const renderState = buildRenderState(undefined, (source) =>
+		getOmUrlForSource(source, undefined, time)
+	);
+	if (!renderState) return Promise.resolve(false);
+	return gpuRasters.warm(renderState.rasters, signal);
+};
+
 /** Render the active chart: at the selected time at once, or at `ahead` once its `show` is called. */
 const showChart = (ahead?: Date): PreparedTimestep | undefined => {
 	const map = get(m);
