@@ -10,9 +10,10 @@ const run = (stepMs: number, steps: number): Date[] =>
 	Array.from({ length: steps }, (_, i) => new Date(Date.UTC(2026, 0, 1) + i * stepMs));
 
 describe('animationPace', () => {
-	it('plays a day in about the same time on hourly and 3-hourly steps', () => {
+	it('gives steps of several hours more time per model hour than hourly ones', () => {
 		expect(animationPace(HOUR)).toEqual({ beatMs: 350, blendMs: 350 });
-		expect(animationPace(3 * HOUR)).toEqual({ beatMs: 1000, blendMs: 1000 });
+		expect(animationPace(2 * HOUR)).toEqual({ beatMs: 900, blendMs: 900 });
+		expect(animationPace(3 * HOUR)).toEqual({ beatMs: 1350, blendMs: 1350 });
 	});
 
 	it('keeps 15-minute steps from outrunning their loading', () => {
@@ -20,7 +21,7 @@ describe('animationPace', () => {
 	});
 
 	it('blends 6-hourly steps as movement over the longest beat', () => {
-		expect(animationPace(6 * HOUR)).toEqual({ beatMs: 1000, blendMs: 1000 });
+		expect(animationPace(6 * HOUR)).toEqual({ beatMs: 1500, blendMs: 1500 });
 	});
 
 	it('dissolves and holds steps further apart', () => {

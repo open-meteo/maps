@@ -4,16 +4,20 @@
  */
 import { MILLISECONDS_PER_DAY, MILLISECONDS_PER_HOUR } from '#lib/constants.js';
 
-/**
- * Screen time per hour of model time. One pace for every step length, so
- * weather moves as fast on a 3-hourly model as on an hourly one, and a run
- * that changes its step half way keeps flowing evenly.
- */
+/** Screen time per hour of model time, for steps of up to an hour. */
 const BEAT_MS_PER_MODEL_HOUR = 350;
+/**
+ * Screen time per hour of model time for longer steps. They get more of it
+ * than hourly ones: two fields hours apart differ by more than a blend can
+ * carry across at the pace of hourly steps without the weather rushing by.
+ */
+const LONG_STEP_BEAT_MS_PER_MODEL_HOUR = 450;
 /** Below this the steps of a 15-minute model follow each other faster than they load. */
 const MIN_BEAT_MS = 250;
-/** Above this a frame reads as stuck; longer steps play faster in model time instead. */
-const MAX_BEAT_MS = 1000;
+/** The longest a step blends for; steps beyond it play faster in model time instead. */
+const MAX_BEAT_MS = 1500;
+/** A step that dissolves and then holds: any longer and the frame reads as stuck. */
+const HELD_BEAT_MS = 1000;
 /**
  * Up to this far apart two steps blend as one movement, which is also as far
  * as the wind carries a field through a blend. Beyond it a morph would show
@@ -32,11 +36,11 @@ export interface AnimationPace {
 
 /** Pace of a step `stepMs` of model time away from the one before it. */
 export const animationPace = (stepMs: number): AnimationPace => {
-	const beatMs = Math.min(
-		MAX_BEAT_MS,
-		Math.max(MIN_BEAT_MS, (BEAT_MS_PER_MODEL_HOUR * stepMs) / MILLISECONDS_PER_HOUR)
-	);
-	return { beatMs, blendMs: stepMs <= MOTION_LIMIT_MS ? beatMs : DISSOLVE_MS };
+	if (stepMs > MOTION_LIMIT_MS) return { beatMs: HELD_BEAT_MS, blendMs: DISSOLVE_MS };
+	const hours = stepMs / MILLISECONDS_PER_HOUR;
+	const msPerHour = hours > 1 ? LONG_STEP_BEAT_MS_PER_MODEL_HOUR : BEAT_MS_PER_MODEL_HOUR;
+	const beatMs = Math.min(MAX_BEAT_MS, Math.max(MIN_BEAT_MS, msPerHour * hours));
+	return { beatMs, blendMs: beatMs };
 };
 
 export interface AnimationRange {
