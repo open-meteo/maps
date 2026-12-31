@@ -7,7 +7,7 @@
 
 	import * as Select from '#lib/components/ui/select/index.js';
 
-	import { chartStepVariables } from '#lib/layers.js';
+	import { chartStepVariables, warmTimestep } from '#lib/layers.js';
 	import {
 		type PrefetchMode,
 		getDateRangeForMode,
@@ -76,7 +76,9 @@
 				modelRun: $modelRun,
 				domain: $domainStore,
 				variables: chartStepVariables(),
-				signal: abortController.signal
+				signal: abortController.signal,
+				warm: warmTimestep,
+				current: $time
 			},
 			(progress) => {
 				prefetchProgress = progress;
