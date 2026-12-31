@@ -27,6 +27,17 @@ const LEVELS: [variables: RegExp, hPa: number[]][] = [
 ];
 
 /**
+ * The share of the wind's way a field is carried through a blend. Cloud and
+ * rain belong to a weather system, which moves slower than the air blowing
+ * through it. Blends of two time steps compared with the real field between
+ * them (Arpege World and ECMWF IFS 0.25°, the cloud layers and rain, steps of
+ * two to six hours) come closest at 0.5 to 0.7 of the wind. Carried the whole
+ * way, high cloud under a jet runs twice as far as it really does and the
+ * blend is no closer than one in place.
+ */
+export const ADVECTION_SHARE = 0.6;
+
+/**
  * The wind variables to carry `variable` along, best first, among those the
  * domain stores; undefined for a field that does not drift with the wind or
  * a domain without a wind at its height. Winds are stored as components or as
