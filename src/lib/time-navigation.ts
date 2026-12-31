@@ -20,7 +20,12 @@ import {
 } from '#lib/stores/time.js';
 import { selectedDomain } from '#lib/stores/variables.js';
 
-import { MILLISECONDS_PER_HOUR, MILLISECONDS_PER_WEEK, SCRUB_FADE_MS } from '#lib/constants.js';
+import {
+	CROSS_FADE_MS,
+	MILLISECONDS_PER_HOUR,
+	MILLISECONDS_PER_WEEK,
+	SCRUB_FADE_MS
+} from '#lib/constants.js';
 import {
 	changeOMfileURL,
 	holdRastersBetween,
@@ -197,6 +202,18 @@ const followTimeWithModelRun = async (): Promise<boolean> => {
 };
 
 /**
+ * How long the blend into a time step lasts that was selected `sinceLastMs`
+ * after the one before it. Steps that follow each other sooner than a blend
+ * lasts (a held arrow key, quick clicks) get one that ends before the next
+ * step comes: a blend that is replaced half way every time trails behind the
+ * steps and never arrives at one of them, which reads as lag.
+ */
+export const stepBlendMs = (sinceLastMs: number): number =>
+	Math.min(CROSS_FADE_MS, Math.max(SCRUB_FADE_MS, 0.8 * sinceLastMs));
+
+let lastSelectedAt = -Infinity;
+
+/**
  * Select a time: the map, the URL and, unless it is locked, the model run
  * follow. False when a locked run does not reach that far; nothing changes
  * then.
@@ -217,7 +234,13 @@ export const selectTime = async (date: Date): Promise<boolean> => {
 	// A copy: the date handed in can be one of the timeline's own ticks
 	time.set(new Date(date));
 	updateUrl('time', formatISOWithoutTimezone(date));
-	if (await followTimeWithModelRun()) changeOMfileURL();
+	const selectedAt = performance.now();
+	const blendMs = stepBlendMs(selectedAt - lastSelectedAt);
+	lastSelectedAt = selectedAt;
+	if (await followTimeWithModelRun()) {
+		setRasterFadeMs(blendMs);
+		changeOMfileURL();
+	}
 	return true;
 };
 
