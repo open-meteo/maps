@@ -429,6 +429,7 @@ export const addOmFileLayers = (): void => {
 		onFatalError: onGpuFatalError
 	});
 	applyFadeMs();
+	applyMaxBlendFps();
 	changeOMfileURL();
 
 	// (Re)creating the map layers (initial load or style reload) drops the
@@ -602,6 +603,11 @@ const applyFadeMs = (): void => {
 	compareRasters?.setFadeMs(fadeMs);
 	compareFrames?.setDissolveMs(fadeMs);
 };
+const applyMaxBlendFps = (): void => {
+	const fps = get(gpuRenderOptions).maxBlendFps;
+	gpuRasters?.setMaxBlendFps(fps);
+	compareRasters?.setMaxBlendFps(fps);
+};
 
 /**
  * Hold the GPU rasters of the active chart between two timesteps, their data
@@ -635,8 +641,12 @@ export const followCompareRenderPaths = (
 	compareRasters = rasters;
 	compareFrames = frames;
 	applyFadeMs();
+	applyMaxBlendFps();
 };
-gpuRenderOptions.subscribe(() => applyFadeMs());
+gpuRenderOptions.subscribe(() => {
+	applyFadeMs();
+	applyMaxBlendFps();
+});
 
 /**
  * The files a timestep of the selected seamless composite reads: those of
