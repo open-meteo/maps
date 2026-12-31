@@ -139,6 +139,12 @@ export class FrameManager {
 	private lru: string[] = [];
 	private currentKey: string | null = null;
 	private pendingKey: string | null = null;
+	/**
+	 * Key of a frame loaded ahead of being shown (an animation's next step).
+	 * While it is the pending one, a request for the frame on screen leaves it
+	 * alone: that request is about what the map shows now.
+	 */
+	private aheadKey: string | null = null;
 	/** Barrier of the pending (or barrier-held) frame; arrives exactly once. */
 	private pendingBarrier: { barrier: CommitBarrier; arrived: boolean } | undefined;
 	private frameOrdinal = 0;
@@ -223,12 +229,13 @@ export class FrameManager {
 	show(
 		channels: FrameChannel[],
 		barrier?: CommitBarrier,
-		external?: ExternalRasterTransition
+		external?: ExternalRasterTransition,
+		ahead = false
 	): void {
-		const key = channels.map((channel) => `${channel.key}@${channel.url}`).join(';');
+		const key = FrameManager.keyOf(channels);
 
 		if (this.currentKey === key) {
-			this.abandonPending();
+			if (this.pendingKey === null || this.pendingKey !== this.aheadKey) this.abandonPending();
 			external?.finish();
 			barrier?.arrive();
 			return;
@@ -238,6 +245,7 @@ export class FrameManager {
 			// release that state's barrier and adopt the new one.
 			const loaded = this.pendingBarrier?.arrived === true;
 			this.arrivePending();
+			this.aheadKey = ahead ? key : null;
 			this.pendingBarrier = barrier ? { barrier, arrived: false } : undefined;
 			this.pendingExternal?.finish();
 			this.pendingExternal = external;
@@ -270,6 +278,7 @@ export class FrameManager {
 		// in the very next render pass (see `awaitRender`), and a barrier is
 		// released from the same place either way.
 		this.pendingKey = key;
+		this.aheadKey = ahead ? key : null;
 		this.pendingBarrier = barrier ? { barrier, arrived: false } : undefined;
 		this.setLoading(true);
 		this.watchFrame(frame);
@@ -278,6 +287,16 @@ export class FrameManager {
 		// commit (the other eviction point) may be many switches away.
 		this.evict();
 		this.awaitRender(frame);
+	}
+
+	/** True when the frame of `channels` is on screen, or goes there as soon as a running dissolve ends. */
+	shows(channels: FrameChannel[]): boolean {
+		const key = FrameManager.keyOf(channels);
+		return this.currentKey === key || this.queuedCommit?.key === key;
+	}
+
+	private static keyOf(channels: FrameChannel[]): string {
+		return channels.map((channel) => `${channel.key}@${channel.url}`).join(';');
 	}
 
 	/**
@@ -480,6 +499,8 @@ export class FrameManager {
 	}
 
 	private commit(frame: Frame): void {
+		// Its time has come: from here on it is a pending frame like any other
+		if (this.aheadKey === frame.key) this.aheadKey = null;
 		// Never interrupt a running dissolve (snapping it mid-way is a visible
 		// jump). The commit waits for it — at most crossFadeMs — and chains.
 		// pendingKey keeps covering the wait, so that a show() arriving in the

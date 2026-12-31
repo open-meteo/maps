@@ -483,6 +483,11 @@ export interface PreparedTimestep {
 	ready: () => boolean;
 	/** Show it: every layer starts into it in this tick. */
 	show: () => void;
+	/**
+	 * True when it is what the map shows. A moved map or another change to the
+	 * chart since it was loaded replaces it, and `show` then shows nothing.
+	 */
+	shown: () => boolean;
 }
 
 /**
@@ -527,12 +532,25 @@ const showChart = (ahead?: Date): PreparedTimestep | undefined => {
 		}
 	};
 	showCompare?.(barrier);
-	shownRenderer = showRenderState(renderState, gpuRasters, frameManager, shownRenderer, barrier);
+	shownRenderer = showRenderState(
+		renderState,
+		gpuRasters,
+		frameManager,
+		shownRenderer,
+		barrier,
+		ahead !== undefined
+	);
 	if (!ahead) {
 		updateSeamlessBorderLayer();
 		return undefined;
 	}
-	return { ready: () => loaded >= paths, show: () => commits.arrive() };
+	const rasters = gpuRasters;
+	const frames = frameManager;
+	return {
+		ready: () => loaded >= paths,
+		show: () => commits.arrive(),
+		shown: () => rasters.shows(renderState.rasters) && frames.shows(renderState.vectors)
+	};
 };
 
 /**
@@ -545,7 +563,9 @@ export const showRenderState = (
 	rasters: GpuRasterManager,
 	frames: FrameManager,
 	shown: 'gpu' | 'cpu' | undefined,
-	barrier: CommitBarrier = createCommitBarrier(2)
+	barrier: CommitBarrier = createCommitBarrier(2),
+	/** The state is loaded ahead of being shown: the barrier holds it until then. */
+	ahead = false
 ): 'gpu' | 'cpu' => {
 	// Both managers load independently but commit through one barrier, so every
 	// layer of the new render state starts animating in the same frame. A
@@ -558,8 +578,8 @@ export const showRenderState = (
 	// cross-fade, like a variable switch within one path.
 	const currentRenderer = get(activeRenderer);
 	const crossfade = shown !== undefined && shown !== currentRenderer;
-	const transition = rasters.show(renderState.rasters, barrier, { crossfade });
-	frames.show(renderState.vectors, barrier, transition);
+	const transition = rasters.show(renderState.rasters, barrier, { crossfade, ahead });
+	frames.show(renderState.vectors, barrier, transition, ahead);
 	return currentRenderer;
 };
 
