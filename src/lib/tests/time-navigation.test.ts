@@ -119,6 +119,39 @@ describe('selectTime', () => {
 	});
 });
 
+describe('an archive domain', () => {
+	it('follows a time years back into the run of that day', async () => {
+		const { selectTime, time, modelRun, domain, tryGetMetaData } = await load();
+		domain.set('ncep_gfs025_archive');
+		const run = Date.parse('2023-05-01T00:00:00Z');
+		tryGetMetaData.mockResolvedValueOnce(meta(run));
+
+		await selectTime(new Date(run + 3 * HOUR));
+
+		expect(get(modelRun)).toEqual(new Date(run));
+		expect(get(time)).toEqual(new Date(run + 3 * HOUR));
+	});
+
+	it('does not go back past the start of the archive', async () => {
+		const { selectTime, time, domain, tryGetMetaData } = await load();
+		domain.set('ncep_gfs025_archive');
+		const start = Date.parse('2021-01-01T00:00:00Z');
+		tryGetMetaData.mockResolvedValueOnce(meta(start));
+
+		await selectTime(new Date('2019-06-01T00:00:00Z'));
+
+		expect(get(time)).toEqual(new Date(start));
+	});
+
+	it('leaves the week of runs on a domain of the data server', async () => {
+		const { timeBounds, domain } = await load();
+		domain.set('ncep_gfs025');
+		expect(get(timeBounds).earliest).toEqual(new Date(LATEST + 4 * HOUR - 7 * 24 * HOUR));
+		domain.set('ncep_gfs025_archive');
+		expect(get(timeBounds).earliest).toEqual(new Date('2021-01-01T00:00:00Z'));
+	});
+});
+
 describe('stepping', () => {
 	it('steps along the run and stops at the end of the latest one', async () => {
 		const { stepTime, time } = await load();
