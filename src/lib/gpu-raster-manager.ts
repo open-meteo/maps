@@ -21,6 +21,7 @@
 import { updateCurrentBounds } from '@openmeteo/weather-map-layer';
 import { WeatherGpuLayer, getStateValues } from '@openmeteo/weather-map-layer/gpu';
 
+import { ADVECTION_SHARE } from '#lib/advection.js';
 import { CROSS_FADE_MS } from '#lib/constants.js';
 import { fmtSelectedTime } from '#lib/helpers.js';
 
@@ -263,7 +264,7 @@ export class GpuRasterManager {
 			if (slot.advectKey !== advectKey) {
 				slot.advectKey = advectKey;
 				// Read with the next URL the layer loads
-				slot.layer.setAdvection(spec.advectWinds);
+				slot.layer.setAdvection(spec.advectWinds, ADVECTION_SHARE);
 			}
 			if (this.holding && slot.held && slot.held.state !== 'failed') {
 				// The pair owns the layer's data: the URL only names which of its
