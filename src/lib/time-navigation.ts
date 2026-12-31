@@ -20,7 +20,13 @@ import {
 } from '#lib/stores/time.js';
 import { selectedDomain } from '#lib/stores/variables.js';
 
-import { MILLISECONDS_PER_HOUR, MILLISECONDS_PER_WEEK, SCRUB_FADE_MS } from '#lib/constants.js';
+import { archiveDomain, archiveStart } from '#lib/archive.js';
+import {
+	CROSS_FADE_MS,
+	MILLISECONDS_PER_HOUR,
+	MILLISECONDS_PER_WEEK,
+	SCRUB_FADE_MS
+} from '#lib/constants.js';
 import {
 	changeOMfileURL,
 	holdRastersBetween,
@@ -80,11 +86,17 @@ const setModelRunUrl = (run: Date): void => {
 };
 
 /**
- * The earliest time the data server has a run for: other than seasonal
- * models, runs are kept for 7 days. Undefined without such a limit.
+ * The earliest time there is a run for: the data server keeps runs for 7
+ * days, other than those of seasonal models, and an archive holds every run
+ * since its start. Undefined without such a limit.
  */
-const earliestTime = (domain: Domain): Date | undefined =>
-	domain.model_interval === 'monthly' ? undefined : new Date(Date.now() - MILLISECONDS_PER_WEEK);
+const earliestTime = (domain: Domain): Date | undefined => {
+	const archive = archiveDomain(domain.value);
+	if (archive) return archiveStart(archive);
+	return domain.model_interval === 'monthly'
+		? undefined
+		: new Date(Date.now() - MILLISECONDS_PER_WEEK);
+};
 
 /** The span of time that can be selected on the domain, across its runs. */
 export const timeBounds: Readable<{ earliest?: Date; latest?: Date }> = derived(
@@ -137,7 +149,11 @@ const followTimeWithModelRun = async (): Promise<boolean> => {
 
 	const earliest = earliestTime(domain);
 	if (earliest && timeStep.getTime() < earliest.getTime()) {
-		toast.warning('Date selected too old, using 7 days ago time');
+		toast.warning(
+			archiveDomain(domain.value)
+				? 'Date selected is before the archive starts, using its first day'
+				: 'Date selected too old, using 7 days ago time'
+		);
 		timeStep = domainStep(earliest, domain.time_interval, 'floor');
 		time.set(timeStep);
 		updateUrl('time', formatISOWithoutTimezone(timeStep));
@@ -197,6 +213,18 @@ const followTimeWithModelRun = async (): Promise<boolean> => {
 };
 
 /**
+ * How long the blend into a time step lasts that was selected `sinceLastMs`
+ * after the one before it. Steps that follow each other sooner than a blend
+ * lasts (a held arrow key, quick clicks) get one that ends before the next
+ * step comes: a blend that is replaced half way every time trails behind the
+ * steps and never arrives at one of them, which reads as lag.
+ */
+export const stepBlendMs = (sinceLastMs: number): number =>
+	Math.min(CROSS_FADE_MS, Math.max(SCRUB_FADE_MS, 0.8 * sinceLastMs));
+
+let lastSelectedAt = -Infinity;
+
+/**
  * Select a time: the map, the URL and, unless it is locked, the model run
  * follow. False when a locked run does not reach that far; nothing changes
  * then.
@@ -217,7 +245,13 @@ export const selectTime = async (date: Date): Promise<boolean> => {
 	// A copy: the date handed in can be one of the timeline's own ticks
 	time.set(new Date(date));
 	updateUrl('time', formatISOWithoutTimezone(date));
-	if (await followTimeWithModelRun()) changeOMfileURL();
+	const selectedAt = performance.now();
+	const blendMs = stepBlendMs(selectedAt - lastSelectedAt);
+	lastSelectedAt = selectedAt;
+	if (await followTimeWithModelRun()) {
+		setRasterFadeMs(blendMs);
+		changeOMfileURL();
+	}
 	return true;
 };
 

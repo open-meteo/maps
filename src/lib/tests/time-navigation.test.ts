@@ -92,7 +92,48 @@ describe('selectModelRun', () => {
 	});
 });
 
+describe('stepBlendMs', () => {
+	it('keeps the usual blend for a step on its own', async () => {
+		const { stepBlendMs } = await load();
+		expect(stepBlendMs(Infinity)).toBe(250);
+		expect(stepBlendMs(1000)).toBe(250);
+	});
+
+	it('ends before the next step when steps follow each other quickly', async () => {
+		const { stepBlendMs } = await load();
+		// the pace of a held arrow key
+		expect(stepBlendMs(150)).toBe(120);
+		expect(stepBlendMs(200)).toBe(160);
+		for (const sinceLast of [150, 180, 220, 300]) {
+			expect(stepBlendMs(sinceLast)).toBeLessThan(sinceLast);
+		}
+	});
+
+	it('is never shorter than the blend of a scrub', async () => {
+		const { stepBlendMs } = await load();
+		expect(stepBlendMs(20)).toBe(120);
+	});
+});
+
 describe('selectTime', () => {
+	it('gives quick steps a blend that ends before the next one', async () => {
+		const { selectTime } = await load();
+		const { setRasterFadeMs } = await import('#lib/layers.js');
+		const fade = vi.mocked(setRasterFadeMs);
+		const now = vi.spyOn(performance, 'now');
+
+		now.mockReturnValue(10_000);
+		await selectTime(new Date(LATEST + 4 * HOUR));
+		expect(fade).toHaveBeenLastCalledWith(250);
+		now.mockReturnValue(10_150);
+		await selectTime(new Date(LATEST + 5 * HOUR));
+		expect(fade).toHaveBeenLastCalledWith(120);
+		now.mockReturnValue(12_000);
+		await selectTime(new Date(LATEST + 6 * HOUR));
+		expect(fade).toHaveBeenLastCalledWith(250);
+		now.mockRestore();
+	});
+
 	it('keeps a locked run from being left', async () => {
 		const { selectTime, time, modelRunLocked } = await load();
 		modelRunLocked.set(true);
@@ -116,6 +157,39 @@ describe('selectTime', () => {
 		expect(get(metaJson)?.reference_time).toBe(new Date(LATEST - 6 * HOUR).toISOString());
 		// 11:00 is no step of that run: the nearest one is 12:00
 		expect(get(time)).toEqual(new Date(LATEST));
+	});
+});
+
+describe('an archive domain', () => {
+	it('follows a time years back into the run of that day', async () => {
+		const { selectTime, time, modelRun, domain, tryGetMetaData } = await load();
+		domain.set('ncep_gfs025_archive');
+		const run = Date.parse('2023-05-01T00:00:00Z');
+		tryGetMetaData.mockResolvedValueOnce(meta(run));
+
+		await selectTime(new Date(run + 3 * HOUR));
+
+		expect(get(modelRun)).toEqual(new Date(run));
+		expect(get(time)).toEqual(new Date(run + 3 * HOUR));
+	});
+
+	it('does not go back past the start of the archive', async () => {
+		const { selectTime, time, domain, tryGetMetaData } = await load();
+		domain.set('ncep_gfs025_archive');
+		const start = Date.parse('2021-01-01T00:00:00Z');
+		tryGetMetaData.mockResolvedValueOnce(meta(start));
+
+		await selectTime(new Date('2019-06-01T00:00:00Z'));
+
+		expect(get(time)).toEqual(new Date(start));
+	});
+
+	it('leaves the week of runs on a domain of the data server', async () => {
+		const { timeBounds, domain } = await load();
+		domain.set('ncep_gfs025');
+		expect(get(timeBounds).earliest).toEqual(new Date(LATEST + 4 * HOUR - 7 * 24 * HOUR));
+		domain.set('ncep_gfs025_archive');
+		expect(get(timeBounds).earliest).toEqual(new Date('2021-01-01T00:00:00Z'));
 	});
 });
 

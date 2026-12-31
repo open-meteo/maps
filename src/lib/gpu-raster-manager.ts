@@ -81,6 +81,18 @@ interface Slot {
 	url: string;
 	/** URL last asked for; differs from `url` only while a load is in flight. */
 	requestedUrl: string;
+	/**
+	 * URL loaded ahead of being shown (an animation's next step), '' without
+	 * one. Kept apart from `requestedUrl`, which stays what the app shows now:
+	 * a re-render or a moved map in the meantime is about that one.
+	 */
+	aheadUrl: string;
+	/**
+	 * Counts the loads started on the layer. A load replaces the one before
+	 * it there, whose commit then does nothing: it must not record its URL as
+	 * shown either.
+	 */
+	loads: number;
 	opacity: number;
 	/** The layer fills the map with its raster; without, it only draws lines or particles over it. */
 	raster: boolean;
@@ -170,9 +182,16 @@ export class GpuRasterManager {
 			 * together with its own fills, on one compensation curve.
 			 */
 			crossfade?: boolean;
+			/**
+			 * The specs are loaded ahead of being shown: the barrier holds their
+			 * commit until the caller's own arrival, and what the app shows until
+			 * then stays the request (see `Slot.aheadUrl`).
+			 */
+			ahead?: boolean;
 		}
 	): ExternalRasterTransition | undefined {
 		const crossfade = options?.crossfade ?? false;
+		const ahead = options?.ahead ?? false;
 		this.syncBounds();
 		this.finalizeTransition();
 		const seen = new Set<string>();
@@ -202,6 +221,8 @@ export class GpuRasterManager {
 					layer,
 					url: '',
 					requestedUrl: '',
+					aheadUrl: '',
+					loads: 0,
 					opacity: spec.opacity,
 					raster: spec.raster,
 					beforeLayer: spec.beforeLayer,
@@ -253,12 +274,19 @@ export class GpuRasterManager {
 					slot.url = spec.url;
 					heldMoved = true;
 				}
+			} else if (ahead && !slot.held) {
+				slot.aheadUrl = spec.url;
+				if (slot.url !== spec.url) prepares.push(this.prepareSlot(slot, spec.url, true, true));
 			} else if (slot.requestedUrl !== spec.url || slot.held) {
 				slot.requestedUrl = spec.url;
 				// Asking for what is already on screen (a pending load for another
 				// URL just got superseded) needs no load; a pair left on the layer
 				// is not the URL, even when it is one of the two
-				if (slot.url !== spec.url || slot.held) prepares.push(this.prepareSlot(slot, spec.url));
+				if (slot.url !== spec.url || slot.held) {
+					// The load replaces one that runs ahead
+					slot.aheadUrl = '';
+					prepares.push(this.prepareSlot(slot, spec.url));
+				}
 			}
 		}
 		if (heldMoved) this.opts.onShown?.();
@@ -543,6 +571,11 @@ export class GpuRasterManager {
 	 * shows a beat before its vector frame, and the batch's held commit finds
 	 * itself superseded by the layer's load sequence. A failure keeps the
 	 * previous crop; the visible error path is the batch load.
+	 *
+	 * A URL loaded ahead is dropped: it was cropped to the view before the
+	 * move, and loading it again here would show it at once, before its time.
+	 * Whoever loaded it ahead finds it gone (`shows`) and asks for it when it
+	 * is due.
 	 */
 	private refresh(): void {
 		this.syncBounds();
@@ -553,8 +586,33 @@ export class GpuRasterManager {
 				this.holdSlot(slot, { ...slot.held, state: 'loading' });
 				continue;
 			}
+			slot.aheadUrl = '';
 			void this.prepareSlot(slot, url, false).then((commit) => commit?.());
 		}
+	}
+
+	/**
+	 * Bring the rasters of `specs` onto the GPU without showing them, where
+	 * the texture budget has room (WeatherGpuLayer.warmUrl): a time step a
+	 * prefetch has cached then shows without an upload. Only for the layers on
+	 * the map, whose texture cache it fills. False once a raster did not fit,
+	 * or has no texture of its own to keep: nothing after it will either.
+	 */
+	async warm(specs: GpuRasterSlotSpec[], signal?: AbortSignal): Promise<boolean> {
+		this.syncBounds();
+		let room = true;
+		for (const spec of specs) {
+			const slot = this.slots.get(spec.key);
+			if (!slot || !spec.raster) continue;
+			const warmed = await slot.layer.warmUrl(spec.url, signal).catch(() => false);
+			if (!warmed) room = false;
+		}
+		return room;
+	}
+
+	/** True when every one of `specs` is what its layer shows. */
+	shows(specs: GpuRasterSlotSpec[]): boolean {
+		return specs.every((spec) => this.slots.get(spec.key)?.url === spec.url);
 	}
 
 	/** Move slots anchored at `from` to `to` (hillshade toggle re-anchor). */
@@ -629,8 +687,13 @@ export class GpuRasterManager {
 	): ('none' | 'ram' | 'vram')[] {
 		const slot = [...this.slots.entries()].find(([key, s]) => !key.includes(':') && s.url)?.[1];
 		if (!slot) return times.map(() => 'none');
+		// An archive's URL names a GRIB index, not a valid-time file: it cannot
+		// be re-pointed at another step, and unchanged it would report every
+		// step as resident.
+		const validTimeFile = /\d{4}-\d{2}-\d{2}T\d{4}\.om/;
+		if (!validTimeFile.test(slot.url)) return times.map(() => 'none');
 		return times.map((time) => {
-			const url = slot.url.replace(/\d{4}-\d{2}-\d{2}T\d{4}\.om/, `${fmtSelectedTime(time)}.om`);
+			const url = slot.url.replace(validTimeFile, `${fmtSelectedTime(time)}.om`);
 			const files = filesOf?.(url, time) ?? [url];
 			// Texture labels outlive the small decoded-RAM state cache, so VRAM
 			// residency is checked first and independently.
@@ -654,25 +717,38 @@ export class GpuRasterManager {
 	 * Load `url` into the slot. Resolves to the commit that swaps it in and
 	 * records it as shown, or null when superseded or failed. A failure drops
 	 * the request back to what is on screen, so the next show() asks for the
-	 * URL again instead of seeing it as already requested.
+	 * URL again instead of seeing it as already requested. `ahead` loads the
+	 * URL ahead of being shown (see `Slot.aheadUrl`).
 	 */
-	private prepareSlot(slot: Slot, url: string, report = true): Promise<(() => void) | null> {
+	private prepareSlot(
+		slot: Slot,
+		url: string,
+		report = true,
+		ahead = false
+	): Promise<(() => void) | null> {
 		const held = slot.held;
+		const load = ++slot.loads;
+		const wanted = (): boolean => (ahead ? slot.aheadUrl : slot.requestedUrl) === url;
 		return slot.layer
 			.prepareUrl(url)
 			.then((commit) => {
-				if (slot.requestedUrl !== url || !commit) return null;
+				if (!wanted() || !commit) return null;
 				return (): void => {
-					// A pair held since this load started has superseded it
-					if (slot.held !== held) return;
+					// A pair held since this load started has superseded it, and so
+					// has any load started after it
+					if (slot.held !== held || slot.loads !== load) return;
 					commit();
 					slot.url = url;
+					// The one loaded ahead is what the app shows from here on
+					slot.requestedUrl = url;
+					slot.aheadUrl = '';
 					slot.held = undefined;
 				};
 			})
 			.catch((error) => {
-				if (slot.requestedUrl !== url) return null;
-				slot.requestedUrl = slot.url;
+				if (!wanted()) return null;
+				if (ahead) slot.aheadUrl = '';
+				else slot.requestedUrl = slot.url;
 				if (report) this.opts.onError?.(error);
 				return null;
 			});

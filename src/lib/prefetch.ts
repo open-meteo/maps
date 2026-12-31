@@ -12,7 +12,7 @@ import { omProtocolSettings } from '#lib/stores/om-protocol-settings.js';
 
 import { rememberRead } from './cache-registry';
 import { MILLISECONDS_PER_DAY } from './constants';
-import { BASE_URI, fmtModelRun, fmtSelectedTime } from './helpers';
+import { dataFileUrl } from './data-url';
 
 import type { Domain, DomainMetaDataJson } from '@openmeteo/weather-map-layer';
 
@@ -27,6 +27,16 @@ export interface PrefetchOptions {
 	/** Every variable a time step reads (see chartStepVariables). */
 	variables: string[];
 	signal?: AbortSignal;
+	/**
+	 * Brings a time step whose data is in the cache onto the GPU (see
+	 * warmTimestep in layers). Called one step at a time until it resolves
+	 * false: no room for more. The steps from `current` on go first, in the
+	 * order of time, then those before it going back: with room for a few
+	 * only, those are the ones a step forward or an animation shows next.
+	 */
+	warm?: (timeStep: Date, signal?: AbortSignal) => Promise<boolean>;
+	/** The time on the map, for the order of `warm`. */
+	current?: Date;
 }
 
 export interface PrefetchResult {
@@ -102,6 +112,20 @@ export const getTimeStepsInRange = (
 };
 
 /**
+ * The order in which the steps of a prefetch go onto the GPU, as indices
+ * into `timeSteps`: from `current` on in the order of time, then the steps
+ * before it going back.
+ */
+export const warmingOrder = (timeSteps: Date[], current?: Date): number[] => {
+	const from = current ? timeSteps.findIndex((step) => step.getTime() >= current.getTime()) : 0;
+	const start = from < 0 ? timeSteps.length : from;
+	const order: number[] = [];
+	for (let i = start; i < timeSteps.length; i++) order.push(i);
+	for (let i = start - 1; i >= 0; i--) order.push(i);
+	return order;
+};
+
+/**
  * Prefetch data for the specified time range.
  *
  * Warms the protocol's block cache for the current viewport across the given
@@ -116,7 +140,8 @@ export const prefetchData = async (
 	options: PrefetchOptions,
 	onProgress?: (progress: PrefetchProgress) => void
 ): Promise<PrefetchResult> => {
-	const { startDate, endDate, metaJson, modelRun, domain, variables, signal } = options;
+	const { startDate, endDate, metaJson, modelRun, domain, variables, signal, warm, current } =
+		options;
 
 	// Get the time steps to prefetch
 	const timeSteps = getTimeStepsInRange(metaJson, startDate, endDate);
@@ -139,8 +164,6 @@ export const prefetchData = async (
 	try {
 		const omFileReader = getProtocolInstance(settings).omFileReader;
 
-		// All sub-domains of a seamless composite share the same run path.
-		const runPath = fmtModelRun(modelRun);
 		const totalCount = timeSteps.length;
 
 		// The files a timestep needs: the domain's own, or for a seamless
@@ -157,11 +180,10 @@ export const prefetchData = async (
 		// Prefetch every file of a single timestep. Reads are atomic per call, so
 		// all of them can safely share the protocol's reader.
 		const prefetchSingle = async (timeStep: Date): Promise<boolean> => {
-			const validPath = fmtSelectedTime(timeStep);
 			let succeeded = true;
 			for (const concrete of domainsFor(timeStep)) {
 				if (signal?.aborted) return false;
-				const url = `${BASE_URI}/${concrete.value}/${runPath}/${validPath}.om`;
+				const url = dataFileUrl(concrete.value, modelRun, timeStep);
 				const ranges = getRanges(concrete.grid, currentBounds);
 				// Best-effort cache warming: one variable failing leaves the others
 				// and the other files to go on
@@ -176,6 +198,24 @@ export const prefetchData = async (
 			return succeeded;
 		};
 
+		// The steps finish out of order; they go onto the GPU in the order of
+		// `warmOrder`, each after the one before it
+		const cached: (boolean | undefined)[] = [];
+		const warmOrder = warmingOrder(timeSteps, current);
+		let nextToWarm = 0;
+		let room = warm !== undefined;
+		let warming: Promise<void> = Promise.resolve();
+		const warmCached = (): void => {
+			while (room && nextToWarm < warmOrder.length && cached[warmOrder[nextToWarm]] !== undefined) {
+				const index = warmOrder[nextToWarm++];
+				if (!cached[index]) continue;
+				warming = warming.then(async () => {
+					if (!room || signal?.aborted) return;
+					room = await warm!(timeSteps[index], signal).catch(() => false);
+				});
+			}
+		};
+
 		// Prefetch multiple time steps in parallel with a simple concurrency limit.
 		const concurrency = 8;
 		let index = 0;
@@ -188,9 +228,9 @@ export const prefetchData = async (
 				const i = index++;
 				if (i >= timeSteps.length) break;
 
-				if (await prefetchSingle(timeSteps[i])) {
-					localSuccess++;
-				}
+				cached[i] = await prefetchSingle(timeSteps[i]);
+				if (cached[i]) localSuccess++;
+				warmCached();
 
 				if (onProgress) {
 					onProgress({ current: i + 1, total: totalCount });
@@ -207,6 +247,7 @@ export const prefetchData = async (
 
 		const results = await Promise.all(workerPromises);
 		const successCount = results.reduce((sum, v) => sum + v, 0);
+		await warming;
 
 		if (signal?.aborted) {
 			return {

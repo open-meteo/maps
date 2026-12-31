@@ -51,9 +51,9 @@ import {
 	PARTICLE_BASE_WIDTH_PX,
 	PARTICLE_REF_AREA
 } from '#lib/constants.js';
+import { dataFileUrl } from '#lib/data-url.js';
 import { type FrameChannel, FrameManager } from '#lib/frame-manager.js';
 import { GpuRasterManager, type GpuRasterSlotSpec } from '#lib/gpu-raster-manager.js';
-import { BASE_URI, fmtModelRun, fmtSelectedTime } from '#lib/helpers.js';
 import { rasterChannel, vectorChannel } from '#lib/om-layer-defs.js';
 
 import { prepareCompareFrame, updateCompareBorders } from './compare';
@@ -483,6 +483,11 @@ export interface PreparedTimestep {
 	ready: () => boolean;
 	/** Show it: every layer starts into it in this tick. */
 	show: () => void;
+	/**
+	 * True when it is what the map shows. A moved map or another change to the
+	 * chart since it was loaded replaces it, and `show` then shows nothing.
+	 */
+	shown: () => boolean;
 }
 
 /**
@@ -493,6 +498,20 @@ export interface PreparedTimestep {
  * Undefined while the chart is not ready to render.
  */
 export const prepareTimestep = (time: Date): PreparedTimestep | undefined => showChart(time);
+
+/**
+ * Bring the active chart at `time` onto the GPU without showing it, for a
+ * prefetch that has its data in the cache. False once the texture budget has
+ * no room for another time step, and where the map does not draw on the GPU.
+ */
+export const warmTimestep = (time: Date, signal?: AbortSignal): Promise<boolean> => {
+	if (!gpuRasters || get(activeRenderer) !== 'gpu') return Promise.resolve(false);
+	const renderState = buildRenderState(undefined, (source) =>
+		getOmUrlForSource(source, undefined, time)
+	);
+	if (!renderState) return Promise.resolve(false);
+	return gpuRasters.warm(renderState.rasters, signal);
+};
 
 /** Render the active chart: at the selected time at once, or at `ahead` once its `show` is called. */
 const showChart = (ahead?: Date): PreparedTimestep | undefined => {
@@ -527,12 +546,25 @@ const showChart = (ahead?: Date): PreparedTimestep | undefined => {
 		}
 	};
 	showCompare?.(barrier);
-	shownRenderer = showRenderState(renderState, gpuRasters, frameManager, shownRenderer, barrier);
+	shownRenderer = showRenderState(
+		renderState,
+		gpuRasters,
+		frameManager,
+		shownRenderer,
+		barrier,
+		ahead !== undefined
+	);
 	if (!ahead) {
 		updateSeamlessBorderLayer();
 		return undefined;
 	}
-	return { ready: () => loaded >= paths, show: () => commits.arrive() };
+	const rasters = gpuRasters;
+	const frames = frameManager;
+	return {
+		ready: () => loaded >= paths,
+		show: () => commits.arrive(),
+		shown: () => rasters.shows(renderState.rasters) && frames.shows(renderState.vectors)
+	};
 };
 
 /**
@@ -545,7 +577,9 @@ export const showRenderState = (
 	rasters: GpuRasterManager,
 	frames: FrameManager,
 	shown: 'gpu' | 'cpu' | undefined,
-	barrier: CommitBarrier = createCommitBarrier(2)
+	barrier: CommitBarrier = createCommitBarrier(2),
+	/** The state is loaded ahead of being shown: the barrier holds it until then. */
+	ahead = false
 ): 'gpu' | 'cpu' => {
 	// Both managers load independently but commit through one barrier, so every
 	// layer of the new render state starts animating in the same frame. A
@@ -558,8 +592,8 @@ export const showRenderState = (
 	// cross-fade, like a variable switch within one path.
 	const currentRenderer = get(activeRenderer);
 	const crossfade = shown !== undefined && shown !== currentRenderer;
-	const transition = rasters.show(renderState.rasters, barrier, { crossfade });
-	frames.show(renderState.vectors, barrier, transition);
+	const transition = rasters.show(renderState.rasters, barrier, { crossfade, ahead });
+	frames.show(renderState.vectors, barrier, transition, ahead);
 	return currentRenderer;
 };
 
@@ -691,9 +725,8 @@ export const getTimestepResidency = (times: Date[]): TimestepResidency[] => {
 	const variableValue = get(variableStore);
 	const view = currentBounds;
 	if (!run || !domainValue || !variableValue || !view) return base;
-	const runPath = fmtModelRun(run);
 	return base.map((state, i) => {
-		const url = `${BASE_URI}/${domainValue}/${runPath}/${fmtSelectedTime(times[i])}.om`;
+		const url = dataFileUrl(domainValue, run, times[i]);
 		// A seamless composite reads the files of its sub-domains, never its own
 		const files = filesOf?.(url, times[i]) ?? [url];
 		if (files.length === 0) return 'none';
@@ -733,9 +766,8 @@ export const getTimestepExtrasCached = (times: Date[]): boolean[] => {
 	const extras = chartStepVariables().slice(1);
 	if (!run || !domainValue || !view || extras.length === 0) return times.map(() => true);
 	const filesOf = seamlessFilesOf(run);
-	const runPath = fmtModelRun(run);
 	return times.map((time) => {
-		const url = `${BASE_URI}/${domainValue}/${runPath}/${fmtSelectedTime(time)}.om`;
+		const url = dataFileUrl(domainValue, run, time);
 		return (filesOf?.(url, time) ?? [url]).every((file) =>
 			extras.every((variable) => cachedCoverage(file, variable, view) !== 'none')
 		);
