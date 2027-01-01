@@ -18,7 +18,8 @@
 		getTimestepExtrasCached,
 		getTimestepResidency,
 		prepareTimestep,
-		setRasterFadeMs
+		setRasterFadeMs,
+		warmTimestep
 	} from '#lib/layers.js';
 	import { prefetchData } from '#lib/prefetch.js';
 	import { formatISOWithoutTimezone } from '#lib/time-format.js';
@@ -60,7 +61,9 @@
 	// Streaming buffer, like video playback: a background prefetch warms the
 	// whole loop window front to back; playback starts right away but only
 	// advances while the next few steps are cached (small margin), so it
-	// either streams smoothly or visibly buffers — never stutters.
+	// either streams smoothly or visibly buffers — never stutters. The steps
+	// also go onto the GPU while there is room: decoded and uploaded only when
+	// they are due, they cost the first time around the loop a frame or two each.
 	const BUFFER_AHEAD = 2;
 	let prefetchDone = true;
 	let prefetchAbort: AbortController | null = null;
@@ -96,7 +99,9 @@
 			modelRun: run,
 			domain: $domainStore,
 			variables: chartStepVariables(),
-			signal: prefetchAbort.signal
+			signal: prefetchAbort.signal,
+			warm: warmTimestep,
+			current: $time
 		})
 			.catch(() => {})
 			.finally(() => {
